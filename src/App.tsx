@@ -188,6 +188,17 @@ export default function App() {
       gallery: aksenPhotos,
     },
     {
+      id: "aksen-backyard",
+      name: "Aksén Coffee Backyard",
+      category: "commercial",
+      categoryLabel: "Commercial & Outdoor",
+      location: "Pekanbaru",
+      year: "2026",
+      desc: "Perancangan tata letak area komersial luar ruang (outdoor) dengan elemen lanskap tropis untuk menciptakan ruang komunal komersial yang santai dan menyatu dengan alam.",
+      cover: aksenBackyardPhotos[0],
+      gallery: aksenBackyardPhotos,
+    },
+    {
       id: "sanama-batam",
       name: "Sanama+ Batam",
       category: "commercial",
@@ -330,13 +341,18 @@ export default function App() {
   };
 
   // ============================================================================
-  // FUNGSI CEK ABSEN HARI INI SAAT BARU LOGIN
+  // FUNGSI CEK ABSEN HARI INI SAAT BARU LOGIN (ANTI-ERROR DATE FORMAT)
   // ============================================================================
   useEffect(() => {
     const checkTodayAttendance = async () => {
       if (!currentUser) return;
       try {
-        const today = new Date().toLocaleDateString();
+        const d = new Date();
+        const m = d.getMonth() + 1;
+        const day = d.getDate();
+        // Logika sederhana untuk menambah "0" jika angka di bawah 10 tanpa pakai padStart
+        const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${day < 10 ? "0" + day : day}`;
+        
         const email = currentUser.email;
         const q = query(collection(db, "attendance"));
         const querySnapshot = await getDocs(q);
@@ -346,7 +362,7 @@ export default function App() {
 
         querySnapshot.forEach((doc) => {
           const data = doc.data();
-          if (data.email === email && data.date === today) {
+          if (data.email === email && data.date === todayStr) {
             foundStatus = data.status;
             foundDocId = doc.id;
           }
@@ -610,7 +626,8 @@ export default function App() {
   };
 
   const handleDeletePublicProject = async (id: string) => {
-    if (!window.confirm("Yakin ingin menghapus karya ini dari Web Publik?")) return;
+    if (!window.confirm("Yakin ingin menghapus karya ini dari Web Publik?"))
+      return;
     try {
       await deleteDoc(doc(db, "public_portfolio", id));
       alert("Karya berhasil dihapus dari Web Publik!");
@@ -621,20 +638,25 @@ export default function App() {
   };
 
   // ============================================================================
-  // FUNGSI ABSEN CHECK-IN DAN CHECK-OUT
+  // FUNGSI ABSEN CHECK-IN DAN CHECK-OUT (ANTI-ERROR DATE FORMAT)
   // ============================================================================
   const handleClockIn = async () => {
     try {
       setLoading(true);
-      const today = new Date().toLocaleDateString();
+      
+      const d = new Date();
+      const m = d.getMonth() + 1;
+      const day = d.getDate();
+      const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${day < 10 ? "0" + day : day}`;
+      
       const docRef = await addDoc(collection(db, "attendance"), {
         name: isPrincipal
           ? "Ar. M. Iswandi, ST., IAI. (Principal)"
           : reportName || currentUser?.email,
         email: currentUser?.email,
         status: "Hadir",
-        date: today,
-        timestamp: new Date().toLocaleString(),
+        date: todayStr,
+        timestamp: d.toLocaleString("id-ID"),
         createdAt: serverTimestamp(),
       });
       setAttendanceDocId(docRef.id);
@@ -654,7 +676,7 @@ export default function App() {
       const absensiRef = doc(db, "attendance", attendanceDocId);
       await updateDoc(absensiRef, {
         status: "Selesai",
-        checkOutTime: new Date().toLocaleString(),
+        checkOutTime: new Date().toLocaleString("id-ID"),
       });
       setAttendanceStatus("Selesai");
       alert("Absen Pulang berhasil dicatat! Selamat beristirahat.");
@@ -666,7 +688,7 @@ export default function App() {
   };
 
   // ============================================================================
-  // 1. TAMPILAN LANDING PAGE PUBLIK (CLEAN & MODERN ARCHITECTURAL ALA ATELIER RIRI)
+  // 1. TAMPILAN LANDING PAGE PUBLIK
   // ============================================================================
   if (currentView === "landing") {
     return (
@@ -785,10 +807,16 @@ export default function App() {
                           {heroSlides.length}
                         </span>
                         <div className="flex items-center gap-2">
-                          <button onClick={prevSlide} className="w-10 h-10 border border-white/30 hover:border-white text-white flex items-center justify-center transition-colors cursor-pointer">
+                          <button
+                            onClick={prevSlide}
+                            className="w-10 h-10 border border-white/30 hover:border-white text-white flex items-center justify-center transition-colors cursor-pointer"
+                          >
                             <ChevronLeft size={16} />
                           </button>
-                          <button onClick={nextSlide} className="w-10 h-10 border border-white/30 hover:border-white text-white flex items-center justify-center transition-colors cursor-pointer">
+                          <button
+                            onClick={nextSlide}
+                            className="w-10 h-10 border border-white/30 hover:border-white text-white flex items-center justify-center transition-colors cursor-pointer"
+                          >
                             <ChevronRight size={16} />
                           </button>
                         </div>
@@ -810,12 +838,17 @@ export default function App() {
                   </div>
                   <div className="md:col-span-8 space-y-6 text-neutral-600 font-light leading-relaxed text-base md:text-lg">
                     <p>
-                      Didirikan pada tahun 2020 di Kota Pekanbaru, Provinsi Riau,{" "}
-                      <strong className="font-medium text-neutral-900">Atelier Duasisi</strong>{" "}
-                      bergerak di bidang perencanaan, perancangan, serta pengembangan desain arsitektur dan interior.
+                      Didirikan pada tahun 2020 di Kota Pekanbaru, Provinsi
+                      Riau,{" "}
+                      <strong className="font-medium text-neutral-900">
+                        Atelier Duasisi
+                      </strong>{" "}
+                      bergerak di bidang perencanaan, perancangan, serta
+                      pengembangan desain arsitektur dan interior.
                     </p>
                     <p>
-                      Kami mengusung pendekatan desain yang mengedepankan keseimbangan antara fungsi, estetika, dan keberlanjutan.
+                      Kami mengusung pendekatan desain yang mengedepankan
+                      keseimbangan antara fungsi, estetika, dan keberlanjutan.
                     </p>
                     <div className="pt-4">
                       <button
@@ -839,13 +872,15 @@ export default function App() {
                       Featured Projects
                     </h3>
                   </div>
-                  <button onClick={() => setLandingTab("portfolio")} className="text-[11px] uppercase tracking-[0.2em] text-neutral-500 hover:text-neutral-900 flex items-center gap-1.5 cursor-pointer">
+                  <button
+                    onClick={() => setLandingTab("portfolio")}
+                    className="text-[11px] uppercase tracking-[0.2em] text-neutral-500 hover:text-neutral-900 flex items-center gap-1.5 cursor-pointer"
+                  >
                     View All Works <ArrowUpRight size={14} />
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
-                  {/* MENAMPILKAN KARYA DARI FIREBASE (JIKA ADA), ATAU DEFAULT */}
                   {displayPortfolio.slice(0, 2).map((proj) => (
                     <div
                       key={proj.id}
@@ -856,7 +891,12 @@ export default function App() {
                       className="group cursor-pointer space-y-4"
                     >
                       <div className="aspect-[4/3] w-full overflow-hidden bg-neutral-100 relative">
-                        <img src={proj.cover} alt={proj.name} draggable={false} className="w-full h-full object-cover pointer-events-none group-hover:scale-105 transition-transform duration-700 ease-out" />
+                        <img
+                          src={proj.cover}
+                          alt={proj.name}
+                          draggable={false}
+                          className="w-full h-full object-cover pointer-events-none group-hover:scale-105 transition-transform duration-700 ease-out"
+                        />
                         <div className="absolute bottom-4 right-4 bg-white/90 backdrop-blur-sm px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-neutral-900">
                           {proj.gallery.length} Photos
                         </div>
@@ -884,34 +924,69 @@ export default function App() {
           {landingTab === "about" && (
             <div className="max-w-5xl mx-auto px-6 md:px-14 py-20 space-y-20">
               <div className="border-b border-neutral-200 pb-12">
-                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-3">Studio Profile</span>
-                <h2 className="text-3xl md:text-5xl font-light text-neutral-900 tracking-tight leading-tight">Atelier Duasisi</h2>
-                <p className="text-xs uppercase tracking-[0.2em] text-neutral-400 mt-4">Pekanbaru, Riau — Established 2020</p>
+                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-3">
+                  Studio Profile
+                </span>
+                <h2 className="text-3xl md:text-5xl font-light text-neutral-900 tracking-tight leading-tight">
+                  Atelier Duasisi
+                </h2>
+                <p className="text-xs uppercase tracking-[0.2em] text-neutral-400 mt-4">
+                  Pekanbaru, Riau — Established 2020
+                </p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-12 gap-12 items-start">
                 <div className="md:col-span-4 space-y-6">
                   <div className="aspect-square w-36 overflow-hidden border border-neutral-200 p-4 flex items-center justify-center bg-neutral-50">
-                    <img src={studioLogoUrl} alt="Logo" className="w-full h-full object-contain pointer-events-none" />
+                    <img
+                      src={studioLogoUrl}
+                      alt="Logo"
+                      className="w-full h-full object-contain pointer-events-none"
+                    />
                   </div>
                   <div className="space-y-1 border-t border-neutral-200 pt-4">
-                    <p className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">Principal Architect</p>
-                    <p className="text-sm font-medium text-neutral-900">Ar. M. Iswandi, ST., IAI.</p>
+                    <p className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                      Principal Architect
+                    </p>
+                    <p className="text-sm font-medium text-neutral-900">
+                      Ar. M. Iswandi, ST., IAI.
+                    </p>
                   </div>
                 </div>
                 <div className="md:col-span-8 space-y-6 text-neutral-600 font-light leading-relaxed text-base">
-                  <p><strong className="font-medium text-neutral-900">Atelier Duasisi</strong> merupakan studio konsultan arsitektur dan desain interior yang berlokasi di Kota Pekanbaru, Provinsi Riau. Studio ini didirikan pada tahun 2020 dan bergerak di bidang perencanaan, perancangan, serta pengembangan desain arsitektur dan interior.</p>
+                  <p>
+                    <strong className="font-medium text-neutral-900">
+                      Atelier Duasisi
+                    </strong>{" "}
+                    merupakan studio konsultan arsitektur dan desain interior
+                    yang berlokasi di Kota Pekanbaru, Provinsi Riau. Studio ini
+                    didirikan pada tahun 2020 dan bergerak di bidang
+                    perencanaan, perancangan, serta pengembangan desain
+                    arsitektur dan interior.
+                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-neutral-200">
                     <div>
-                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">Discipline 01</span>
-                      <p className="text-sm font-medium text-neutral-900 mt-1">Architectural Design</p>
+                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                        Discipline 01
+                      </span>
+                      <p className="text-sm font-medium text-neutral-900 mt-1">
+                        Architectural Design
+                      </p>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">Discipline 02</span>
-                      <p className="text-sm font-medium text-neutral-900 mt-1">Interior & Millwork</p>
+                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                        Discipline 02
+                      </span>
+                      <p className="text-sm font-medium text-neutral-900 mt-1">
+                        Interior & Millwork
+                      </p>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">Discipline 03</span>
-                      <p className="text-sm font-medium text-neutral-900 mt-1">Spatial Planning</p>
+                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                        Discipline 03
+                      </span>
+                      <p className="text-sm font-medium text-neutral-900 mt-1">
+                        Spatial Planning
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -923,8 +998,12 @@ export default function App() {
             <div className="max-w-6xl mx-auto px-6 md:px-14 py-20 space-y-14">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-neutral-200 pb-8">
                 <div>
-                  <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">Selected Archive</span>
-                  <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">Works & Projects</h2>
+                  <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                    Selected Archive
+                  </span>
+                  <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">
+                    Works & Projects
+                  </h2>
                 </div>
                 <div className="flex flex-wrap gap-6">
                   {[
@@ -938,7 +1017,9 @@ export default function App() {
                       key={cat.id}
                       onClick={() => setPortfolioSubCategory(cat.id as any)}
                       className={`text-[11px] uppercase tracking-[0.2em] pb-1 cursor-pointer transition-all ${
-                        portfolioSubCategory === cat.id ? "text-neutral-900 font-semibold border-b border-neutral-900" : "text-neutral-400 hover:text-neutral-800"
+                        portfolioSubCategory === cat.id
+                          ? "text-neutral-900 font-semibold border-b border-neutral-900"
+                          : "text-neutral-400 hover:text-neutral-800"
                       }`}
                     >
                       {cat.label}
@@ -949,21 +1030,43 @@ export default function App() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-16">
                 {filteredPortfolio.map((proj, index) => (
-                  <div key={proj.id} onClick={() => { setSelectedProjectModal(proj); setModalImageIndex(0); }} className="group cursor-pointer flex flex-col justify-between">
+                  <div
+                    key={proj.id}
+                    onClick={() => {
+                      setSelectedProjectModal(proj);
+                      setModalImageIndex(0);
+                    }}
+                    className="group cursor-pointer flex flex-col justify-between"
+                  >
                     <div>
                       <div className="aspect-[16/10] w-full bg-neutral-100 overflow-hidden relative">
-                        <img src={proj.cover} alt={proj.name} draggable={false} className="w-full h-full object-cover pointer-events-none group-hover:scale-105 transition-transform duration-700 ease-out" />
+                        <img
+                          src={proj.cover}
+                          alt={proj.name}
+                          draggable={false}
+                          className="w-full h-full object-cover pointer-events-none group-hover:scale-105 transition-transform duration-700 ease-out"
+                        />
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors duration-300 flex items-center justify-center">
-                          <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-white text-neutral-900 text-[10px] uppercase tracking-[0.2em] px-4 py-2 font-medium">View Gallery ({proj.gallery.length})</span>
+                          <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-white text-neutral-900 text-[10px] uppercase tracking-[0.2em] px-4 py-2 font-medium">
+                            View Gallery ({proj.gallery.length})
+                          </span>
                         </div>
                       </div>
                       <div className="pt-5 space-y-2">
                         <div className="flex justify-between items-center text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-                          <span>0{index + 1} / {proj.categoryLabel}</span>
-                          <span>{proj.location} — {proj.year}</span>
+                          <span>
+                            0{index + 1} / {proj.categoryLabel}
+                          </span>
+                          <span>
+                            {proj.location} — {proj.year}
+                          </span>
                         </div>
-                        <h3 className="text-xl font-normal text-neutral-900 group-hover:underline">{proj.name}</h3>
-                        <p className="text-xs text-neutral-500 font-light leading-relaxed pt-1">{proj.desc}</p>
+                        <h3 className="text-xl font-normal text-neutral-900 group-hover:underline">
+                          {proj.name}
+                        </h3>
+                        <p className="text-xs text-neutral-500 font-light leading-relaxed pt-1">
+                          {proj.desc}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -975,24 +1078,60 @@ export default function App() {
           {landingTab === "contact" && (
             <div className="max-w-5xl mx-auto px-6 md:px-14 py-20 space-y-16">
               <div className="border-b border-neutral-200 pb-8">
-                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">Inquiries & Collaboration</span>
-                <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">Contact Studio</h2>
+                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                  Inquiries & Collaboration
+                </span>
+                <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">
+                  Contact Studio
+                </h2>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
                 <div className="space-y-2">
-                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">Location</span>
-                  <p className="text-sm font-medium text-neutral-900">Pekanbaru, Provinsi Riau</p>
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                    Location
+                  </span>
+                  <p className="text-sm font-medium text-neutral-900">
+                    Pekanbaru, Provinsi Riau
+                  </p>
                 </div>
                 <div className="space-y-2">
-                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">Direct Contact</span>
-                  <p className="text-sm font-medium text-neutral-900"><a href="https://wa.me/6285121554122" className="hover:underline">+62 851-2155-4122 (WhatsApp)</a></p>
-                  <p className="text-xs text-neutral-500 font-light"><a href="mailto:askstudio2sisi@gmail.com" className="hover:underline">askstudio2sisi@gmail.com</a></p>
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                    Direct Contact
+                  </span>
+                  <p className="text-sm font-medium text-neutral-900">
+                    <a
+                      href="https://wa.me/6285121554122"
+                      className="hover:underline"
+                    >
+                      +62 851-2155-4122 (WhatsApp)
+                    </a>
+                  </p>
+                  <p className="text-xs text-neutral-500 font-light">
+                    <a
+                      href="mailto:askstudio2sisi@gmail.com"
+                      className="hover:underline"
+                    >
+                      askstudio2sisi@gmail.com
+                    </a>
+                  </p>
                 </div>
                 <div className="space-y-2">
-                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">Social Channels</span>
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                    Social Channels
+                  </span>
                   <div className="space-y-1 text-sm font-medium text-neutral-900">
-                    <a href="https://www.instagram.com/atelier_duasisi/" className="block hover:underline">Instagram — @atelier_duasisi</a>
-                    <a href="https://www.youtube.com/@atelier2sisi" className="block hover:underline">YouTube — @atelier2sisi</a>
+                    <a
+                      href="https://www.instagram.com/atelier_duasisi/"
+                      className="block hover:underline"
+                    >
+                      Instagram — @atelier_duasisi
+                    </a>
+                    <a
+                      href="https://www.youtube.com/@atelier2sisi"
+                      className="block hover:underline"
+                    >
+                      YouTube — @atelier2sisi
+                    </a>
                   </div>
                 </div>
               </div>
@@ -1004,17 +1143,53 @@ export default function App() {
           <div className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-6 md:p-12">
             <div className="flex justify-between items-center text-white border-b border-white/15 pb-4">
               <div>
-                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block">{selectedProjectModal.categoryLabel} — {selectedProjectModal.location}</span>
-                <h3 className="text-lg md:text-xl font-light tracking-wide mt-0.5">{selectedProjectModal.name}</h3>
+                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block">
+                  {selectedProjectModal.categoryLabel} —{" "}
+                  {selectedProjectModal.location}
+                </span>
+                <h3 className="text-lg md:text-xl font-light tracking-wide mt-0.5">
+                  {selectedProjectModal.name}
+                </h3>
               </div>
-              <button onClick={() => setSelectedProjectModal(null)} className="text-white/70 hover:text-white p-2 cursor-pointer"><X size={24} /></button>
+              <button
+                onClick={() => setSelectedProjectModal(null)}
+                className="text-white/70 hover:text-white p-2 cursor-pointer"
+              >
+                <X size={24} />
+              </button>
             </div>
             <div className="relative flex-1 flex items-center justify-center my-6 overflow-hidden">
-              <img src={selectedProjectModal.gallery[modalImageIndex]} alt={selectedProjectModal.name} draggable={false} className="max-h-[70vh] max-w-full object-contain pointer-events-none select-none" />
+              <img
+                src={selectedProjectModal.gallery[modalImageIndex]}
+                alt={selectedProjectModal.name}
+                draggable={false}
+                className="max-h-[70vh] max-w-full object-contain pointer-events-none select-none"
+              />
               {selectedProjectModal.gallery.length > 1 && (
                 <>
-                  <button onClick={() => setModalImageIndex((prev) => (prev - 1 + selectedProjectModal.gallery.length) % selectedProjectModal.gallery.length)} className="absolute left-2 md:left-6 w-11 h-11 bg-black/50 hover:bg-black text-white border border-white/20 flex items-center justify-center cursor-pointer"><ChevronLeft size={20} /></button>
-                  <button onClick={() => setModalImageIndex((prev) => (prev + 1) % selectedProjectModal.gallery.length)} className="absolute right-2 md:right-6 w-11 h-11 bg-black/50 hover:bg-black text-white border border-white/20 flex items-center justify-center cursor-pointer"><ChevronRight size={20} /></button>
+                  <button
+                    onClick={() =>
+                      setModalImageIndex(
+                        (prev) =>
+                          (prev - 1 + selectedProjectModal.gallery.length) %
+                          selectedProjectModal.gallery.length
+                      )
+                    }
+                    className="absolute left-2 md:left-6 w-11 h-11 bg-black/50 hover:bg-black text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                  <button
+                    onClick={() =>
+                      setModalImageIndex(
+                        (prev) =>
+                          (prev + 1) % selectedProjectModal.gallery.length
+                      )
+                    }
+                    className="absolute right-2 md:right-6 w-11 h-11 bg-black/50 hover:bg-black text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
                 </>
               )}
             </div>
@@ -1022,7 +1197,9 @@ export default function App() {
         )}
 
         <footer className="border-t border-neutral-200 px-6 md:px-14 py-10 flex flex-col md:flex-row justify-between items-center gap-4 text-[11px] text-neutral-400 tracking-[0.15em] uppercase">
-          <p>© {new Date().getFullYear()} Atelier Duasisi. All Rights Reserved.</p>
+          <p>
+            © {new Date().getFullYear()} Atelier Duasisi. All Rights Reserved.
+          </p>
           <p>Pekanbaru, Riau — Indonesia</p>
         </footer>
       </div>
@@ -1037,25 +1214,58 @@ export default function App() {
       <div className="flex items-center justify-center min-h-screen bg-neutral-50 font-sans px-4">
         <div className="bg-white border border-neutral-200 p-8 md:p-12 w-full max-w-md">
           <div className="mb-8 flex flex-col items-center text-center">
-            <img src={studioLogoUrl} alt="Logo" className="w-12 h-12 rounded-full object-cover border border-neutral-300 mb-4" />
-            <h1 className="text-sm font-semibold text-neutral-900 tracking-[0.25em] uppercase">Atelier Duasisi</h1>
-            <p className="text-[11px] text-neutral-400 tracking-[0.15em] uppercase mt-1">Internal Workspace Portal</p>
+            <img
+              src={studioLogoUrl}
+              alt="Logo"
+              className="w-12 h-12 rounded-full object-cover border border-neutral-300 mb-4"
+            />
+            <h1 className="text-sm font-semibold text-neutral-900 tracking-[0.25em] uppercase">
+              Atelier Duasisi
+            </h1>
+            <p className="text-[11px] text-neutral-400 tracking-[0.15em] uppercase mt-1">
+              Internal Workspace Portal
+            </p>
           </div>
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
-              <label className="block text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-2">Registered Email</label>
-              <input type="email" required value={userEmailInput} onChange={(e) => setUserEmailInput(e.target.value)} placeholder="name@email.com" className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 text-sm text-neutral-900 focus:outline-none focus:border-neutral-900" />
+              <label className="block text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-2">
+                Registered Email
+              </label>
+              <input
+                type="email"
+                required
+                value={userEmailInput}
+                onChange={(e) => setUserEmailInput(e.target.value)}
+                placeholder="name@email.com"
+                className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 text-sm text-neutral-900 focus:outline-none focus:border-neutral-900"
+              />
             </div>
             <div>
-              <label className="block text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-2">Access Password</label>
-              <input type="password" required value={userPasswordInput} onChange={(e) => setUserPasswordInput(e.target.value)} placeholder="••••••••" className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 text-sm text-neutral-900 focus:outline-none focus:border-neutral-900" />
+              <label className="block text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-2">
+                Access Password
+              </label>
+              <input
+                type="password"
+                required
+                value={userPasswordInput}
+                onChange={(e) => setUserPasswordInput(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 text-sm text-neutral-900 focus:outline-none focus:border-neutral-900"
+              />
             </div>
-            <button type="submit" disabled={authLoading} className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.2em] font-medium py-3.5 transition-all cursor-pointer mt-2 disabled:opacity-50">
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.2em] font-medium py-3.5 transition-all cursor-pointer mt-2 disabled:opacity-50"
+            >
               {authLoading ? "Authenticating..." : "Sign In"}
             </button>
           </form>
           <div className="mt-8 pt-6 border-t border-neutral-200 text-center">
-            <button onClick={() => setCurrentView("landing")} className="text-[11px] uppercase tracking-[0.18em] text-neutral-500 hover:text-neutral-900 cursor-pointer">
+            <button
+              onClick={() => setCurrentView("landing")}
+              className="text-[11px] uppercase tracking-[0.18em] text-neutral-500 hover:text-neutral-900 cursor-pointer"
+            >
               ← Back to Public Website
             </button>
           </div>
@@ -1069,55 +1279,159 @@ export default function App() {
   // ============================================================================
   return (
     <div className="flex flex-col md:flex-row h-screen bg-neutral-50 font-sans text-neutral-900 overflow-hidden">
-      <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex">
-        
-        {/* NAVIGASI MOBILE (Di Tampilan HP) */}
-        <div className="flex md:hidden overflow-x-auto gap-2 p-3 bg-white border-b border-neutral-200 text-xs uppercase tracking-wider shrink-0 w-full shadow-sm z-50">
-          <button onClick={() => setActiveTab("dashboard")} className={`px-3 py-1.5 whitespace-nowrap rounded ${activeTab === "dashboard" ? "bg-neutral-900 text-white font-semibold" : "bg-neutral-100 text-neutral-700"}`}>Dashboard</button>
-          <button onClick={() => setActiveTab("projects")} className={`px-3 py-1.5 whitespace-nowrap rounded ${activeTab === "projects" ? "bg-neutral-900 text-white font-semibold" : "bg-neutral-100 text-neutral-700"}`}>Proyek</button>
-          {isPrincipal && (
-            <>
-              <button onClick={() => setActiveTab("manage")} className={`px-3 py-1.5 whitespace-nowrap rounded ${activeTab === "manage" ? "bg-neutral-900 text-white font-semibold" : "bg-neutral-100 text-neutral-700"}`}>Principal</button>
-              <button onClick={() => setActiveTab("cms")} className={`px-3 py-1.5 whitespace-nowrap rounded ${activeTab === "cms" ? "bg-neutral-900 text-white font-semibold" : "bg-neutral-100 text-neutral-700"}`}>Edit Web</button>
-            </>
-          )}
-          <button onClick={() => setActiveTab("reports")} className={`px-3 py-1.5 whitespace-nowrap rounded ${activeTab === "reports" ? "bg-neutral-900 text-white font-semibold" : "bg-neutral-100 text-neutral-700"}`}>Laporan</button>
-          <button onClick={() => setActiveTab("admin")} className={`px-3 py-1.5 whitespace-nowrap rounded ${activeTab === "admin" ? "bg-neutral-900 text-white font-semibold" : "bg-neutral-100 text-neutral-700"}`}>Tim</button>
-        </div>
+      
+      {/* NAVIGASI MOBILE (Di Tampilan HP) */}
+      <div className="flex md:hidden overflow-x-auto gap-2 p-3 bg-white border-b border-neutral-200 text-xs uppercase tracking-wider shrink-0 w-full shadow-sm z-50">
+        <button
+          onClick={() => setActiveTab("dashboard")}
+          className={`px-3 py-1.5 whitespace-nowrap rounded ${
+            activeTab === "dashboard"
+              ? "bg-neutral-900 text-white font-semibold"
+              : "bg-neutral-100 text-neutral-700"
+          }`}
+        >
+          Dashboard
+        </button>
+        <button
+          onClick={() => setActiveTab("projects")}
+          className={`px-3 py-1.5 whitespace-nowrap rounded ${
+            activeTab === "projects"
+              ? "bg-neutral-900 text-white font-semibold"
+              : "bg-neutral-100 text-neutral-700"
+          }`}
+        >
+          Proyek
+        </button>
+        {isPrincipal && (
+          <>
+            <button
+              onClick={() => setActiveTab("manage")}
+              className={`px-3 py-1.5 whitespace-nowrap rounded ${
+                activeTab === "manage"
+                  ? "bg-neutral-900 text-white font-semibold"
+                  : "bg-neutral-100 text-neutral-700"
+              }`}
+            >
+              Principal
+            </button>
+            <button
+              onClick={() => setActiveTab("cms")}
+              className={`px-3 py-1.5 whitespace-nowrap rounded ${
+                activeTab === "cms"
+                  ? "bg-neutral-900 text-white font-semibold"
+                  : "bg-neutral-100 text-neutral-700"
+              }`}
+            >
+              Edit Web
+            </button>
+          </>
+        )}
+        <button
+          onClick={() => setActiveTab("reports")}
+          className={`px-3 py-1.5 whitespace-nowrap rounded ${
+            activeTab === "reports"
+              ? "bg-neutral-900 text-white font-semibold"
+              : "bg-neutral-100 text-neutral-700"
+          }`}
+        >
+          Laporan
+        </button>
+        <button
+          onClick={() => setActiveTab("admin")}
+          className={`px-3 py-1.5 whitespace-nowrap rounded ${
+            activeTab === "admin"
+              ? "bg-neutral-900 text-white font-semibold"
+              : "bg-neutral-100 text-neutral-700"
+          }`}
+        >
+          Tim
+        </button>
+      </div>
 
+      <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex">
         {/* NAVIGASI DESKTOP / LAPTOP */}
         <div className="p-6">
           <div className="mb-10 flex items-center gap-3">
-            <img src={studioLogoUrl} alt="Logo Studio" className="w-9 h-9 rounded-full object-cover bg-white" />
+            <img
+              src={studioLogoUrl}
+              alt="Logo Studio"
+              className="w-9 h-9 rounded-full object-cover bg-white"
+            />
             <div>
-              <h1 className="text-xs font-bold text-white tracking-[0.2em]">ATELIER DUASISI</h1>
-              <p className="text-[10px] text-neutral-400">{isPrincipal ? "Principal Access" : "Staff / Intern Access"}</p>
+              <h1 className="text-xs font-bold text-white tracking-[0.2em]">
+                ATELIER DUASISI
+              </h1>
+              <p className="text-[10px] text-neutral-400">
+                {isPrincipal ? "Principal Access" : "Staff / Intern Access"}
+              </p>
             </div>
           </div>
 
           <nav className="space-y-1">
-            <button onClick={() => setActiveTab("dashboard")} className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${activeTab === "dashboard" ? "bg-white text-neutral-900 font-semibold" : "hover:bg-neutral-800 text-neutral-400"}`}>
+            <button
+              onClick={() => setActiveTab("dashboard")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "dashboard"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
               <LayoutDashboard size={16} /> Dashboard
             </button>
-            <button onClick={() => setActiveTab("projects")} className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${activeTab === "projects" ? "bg-white text-neutral-900 font-semibold" : "hover:bg-neutral-800 text-neutral-400"}`}>
+            <button
+              onClick={() => setActiveTab("projects")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "projects"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
               <FolderKanban size={16} /> Ruang Proyek
             </button>
 
             {isPrincipal && (
               <>
-                <button onClick={() => setActiveTab("manage")} className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${activeTab === "manage" ? "bg-white text-neutral-900 font-semibold" : "hover:bg-neutral-800 text-neutral-400"}`}>
+                <button
+                  onClick={() => setActiveTab("manage")}
+                  className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                    activeTab === "manage"
+                      ? "bg-white text-neutral-900 font-semibold"
+                      : "hover:bg-neutral-800 text-neutral-400"
+                  }`}
+                >
                   <Settings size={16} /> Panel Principal
                 </button>
-                <button onClick={() => setActiveTab("cms")} className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${activeTab === "cms" ? "bg-white text-neutral-900 font-semibold" : "hover:bg-neutral-800 text-neutral-400"}`}>
+                <button
+                  onClick={() => setActiveTab("cms")}
+                  className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                    activeTab === "cms"
+                      ? "bg-white text-neutral-900 font-semibold"
+                      : "hover:bg-neutral-800 text-neutral-400"
+                  }`}
+                >
                   <Globe size={16} /> Edit Web Publik
                 </button>
               </>
             )}
 
-            <button onClick={() => setActiveTab("reports")} className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${activeTab === "reports" ? "bg-white text-neutral-900 font-semibold" : "hover:bg-neutral-800 text-neutral-400"}`}>
+            <button
+              onClick={() => setActiveTab("reports")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "reports"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
               <FileText size={16} /> Laporan Desain
             </button>
-            <button onClick={() => setActiveTab("admin")} className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${activeTab === "admin" ? "bg-white text-neutral-900 font-semibold" : "hover:bg-neutral-800 text-neutral-400"}`}>
+            <button
+              onClick={() => setActiveTab("admin")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "admin"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
               <Users size={16} /> Tim Studio
             </button>
           </nav>
@@ -1125,10 +1439,17 @@ export default function App() {
 
         <div className="p-6 border-t border-neutral-800 space-y-4">
           <div className="overflow-hidden">
-            <p className="text-xs font-medium text-white truncate">{currentUser?.email}</p>
-            <p className="text-[10px] text-neutral-500">{isPrincipal ? "Principal Architect" : "Studio Staff / Intern"}</p>
+            <p className="text-xs font-medium text-white truncate">
+              {currentUser?.email}
+            </p>
+            <p className="text-[10px] text-neutral-500">
+              {isPrincipal ? "Principal Architect" : "Studio Staff / Intern"}
+            </p>
           </div>
-          <button onClick={handleLogout} className="w-full border border-neutral-700 hover:border-rose-500 text-neutral-400 hover:text-rose-400 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer">
+          <button
+            onClick={handleLogout}
+            className="w-full border border-neutral-700 hover:border-rose-500 text-neutral-400 hover:text-rose-400 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          >
             <LogOut size={14} /> Sign Out
           </button>
         </div>
@@ -1136,9 +1457,18 @@ export default function App() {
 
       <main className="flex-1 overflow-y-auto p-8">
         <header className="flex justify-between items-center mb-8 pb-4 border-b border-neutral-200">
-          <div><img src={headerLogoUrl} alt="Atelier Duasisi" className="h-8 object-contain pointer-events-none" /></div>
+          <div>
+            <img
+              src={headerLogoUrl}
+              alt="Atelier Duasisi"
+              className="h-8 object-contain pointer-events-none"
+            />
+          </div>
           <div className="flex items-center gap-3">
-            <button onClick={() => setCurrentView("landing")} className="bg-white hover:bg-neutral-100 text-neutral-900 px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 transition-all cursor-pointer">
+            <button
+              onClick={() => setCurrentView("landing")}
+              className="bg-white hover:bg-neutral-100 text-neutral-900 px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 transition-all cursor-pointer"
+            >
               Public Website ↗
             </button>
           </div>
@@ -1146,25 +1476,47 @@ export default function App() {
 
         {activeTab === "dashboard" && (
           <div className="space-y-6">
-            <div className="bg-white p-6 border border-neutral-200 flex justify-between items-center">
+            <div className="bg-white p-6 border border-neutral-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div>
-                <h3 className="text-base font-semibold text-neutral-900">Absensi Kehadiran Harian</h3>
-                <p className="text-xs text-neutral-500 mt-1">Akun: <span className="font-medium text-neutral-900">{currentUser?.email}</span></p>
-                <p className="text-xs font-medium text-emerald-700 mt-2">Status: {attendanceStatus === "Hadir" ? "Hadir (Sedang Bekerja)" : attendanceStatus}</p>
+                <h3 className="text-base font-semibold text-neutral-900">
+                  Absensi Kehadiran Harian
+                </h3>
+                <p className="text-xs text-neutral-500 mt-1">
+                  Akun:{" "}
+                  <span className="font-medium text-neutral-900">
+                    {currentUser?.email}
+                  </span>
+                </p>
+                <p className="text-xs font-medium text-emerald-700 mt-2">
+                  Status:{" "}
+                  {attendanceStatus === "Hadir"
+                    ? "Hadir (Sedang Bekerja)"
+                    : attendanceStatus}
+                </p>
               </div>
-              <div className="flex items-center">
+              <div className="flex items-center w-full md:w-auto">
                 {attendanceStatus === "Belum Absen" && (
-                  <button onClick={handleClockIn} disabled={loading} className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer">
-                    <Clock size={16} /> {loading ? "Menyimpan..." : "Check-In Absen"}
+                  <button
+                    onClick={handleClockIn}
+                    disabled={loading}
+                    className="w-full md:w-auto bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex justify-center items-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Clock size={16} />{" "}
+                    {loading ? "Menyimpan..." : "Check-In Absen"}
                   </button>
                 )}
                 {attendanceStatus === "Hadir" && (
-                  <button onClick={handleClockOut} disabled={loading} className="bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer">
-                    <LogOut size={16} /> {loading ? "Menyimpan..." : "Check-Out Pulang"}
+                  <button
+                    onClick={handleClockOut}
+                    disabled={loading}
+                    className="w-full md:w-auto bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex justify-center items-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <LogOut size={16} />{" "}
+                    {loading ? "Menyimpan..." : "Check-Out Pulang"}
                   </button>
                 )}
                 {attendanceStatus === "Selesai" && (
-                  <span className="px-5 py-2.5 text-xs uppercase tracking-wider font-medium text-neutral-500 bg-neutral-100 border border-neutral-200 flex items-center gap-2">
+                  <span className="w-full md:w-auto px-5 py-2.5 text-xs uppercase tracking-wider font-medium text-neutral-500 bg-neutral-100 border border-neutral-200 flex justify-center items-center gap-2">
                     <CheckCircle2 size={16} /> Shift Selesai
                   </span>
                 )}
@@ -1173,17 +1525,30 @@ export default function App() {
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="bg-white p-6 border border-neutral-200">
-                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">Proyek Desain Aktif</span>
-                <p className="text-3xl font-light text-neutral-900 mt-2">{projectsList.length}</p>
+                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  Proyek Desain Aktif
+                </span>
+                <p className="text-3xl font-light text-neutral-900 mt-2">
+                  {projectsList.length}
+                </p>
               </div>
               <div className="bg-white p-6 border border-neutral-200">
-                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">Total Tim Studio</span>
-                <p className="text-3xl font-light text-neutral-900 mt-2">8 Orang</p>
+                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  Total Tim Studio
+                </span>
+                <p className="text-3xl font-light text-neutral-900 mt-2">
+                  8 Orang
+                </p>
               </div>
               <div className="bg-white p-6 border border-neutral-200">
-                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">Status Akses</span>
+                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  Status Akses
+                </span>
                 <p className="text-sm font-semibold text-neutral-900 mt-3 flex items-center gap-1.5">
-                  <ShieldCheck size={16} /> {isPrincipal ? "Full Admin (Principal)" : "Staff / Intern Verified"}
+                  <ShieldCheck size={16} />{" "}
+                  {isPrincipal
+                    ? "Full Admin (Principal)"
+                    : "Staff / Intern Verified"}
                 </p>
               </div>
             </div>
@@ -1200,12 +1565,27 @@ export default function App() {
               <form onSubmit={handleAddPublicProject} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs text-neutral-600 mb-1">Nama Proyek</label>
-                    <input type="text" required value={cmsTitle} onChange={(e) => setCmsTitle(e.target.value)} placeholder="Contoh: Sanama Coffee Delima" className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900" />
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Nama Proyek
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={cmsTitle}
+                      onChange={(e) => setCmsTitle(e.target.value)}
+                      placeholder="Contoh: Sanama Coffee Delima"
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                    />
                   </div>
                   <div>
-                    <label className="block text-xs text-neutral-600 mb-1">Kategori Layanan</label>
-                    <select value={cmsCategory} onChange={(e) => setCmsCategory(e.target.value)} className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Kategori Layanan
+                    </label>
+                    <select
+                      value={cmsCategory}
+                      onChange={(e) => setCmsCategory(e.target.value)}
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white"
+                    >
                       <option value="commercial">Commercial Space</option>
                       <option value="residential">Private Residence</option>
                       <option value="social">Sosial & Pengabdian</option>
@@ -1213,55 +1593,122 @@ export default function App() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs text-neutral-600 mb-1">Lokasi Proyek</label>
-                    <input type="text" required value={cmsLocation} onChange={(e) => setCmsLocation(e.target.value)} placeholder="Contoh: Pekanbaru" className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900" />
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Lokasi Proyek
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={cmsLocation}
+                      onChange={(e) => setCmsLocation(e.target.value)}
+                      placeholder="Contoh: Pekanbaru"
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                    />
                   </div>
                   <div>
-                    <label className="block text-xs text-neutral-600 mb-1">Tahun Penyelesaian</label>
-                    <input type="text" required value={cmsYear} onChange={(e) => setCmsYear(e.target.value)} placeholder="Contoh: 2026" className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900" />
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Tahun Penyelesaian
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={cmsYear}
+                      onChange={(e) => setCmsYear(e.target.value)}
+                      placeholder="Contoh: 2026"
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                    />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs text-neutral-600 mb-1">Link URL Foto Sampul Utama (Cover)</label>
-                  <input type="url" required value={cmsCover} onChange={(e) => setCmsCover(e.target.value)} placeholder="https://lh3.googleusercontent.com/..." className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900" />
+                  <label className="block text-xs text-neutral-600 mb-1">
+                    Link URL Foto Sampul Utama (Cover)
+                  </label>
+                  <input
+                    type="url"
+                    required
+                    value={cmsCover}
+                    onChange={(e) => setCmsCover(e.target.value)}
+                    placeholder="https://lh3.googleusercontent.com/..."
+                    className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                  />
                 </div>
                 <div>
-                  <label className="block text-xs text-neutral-600 mb-1">Link Foto Galeri Lengkap (Pisahkan dengan tanda koma jika fotonya banyak)</label>
-                  <input type="text" value={cmsGallery} onChange={(e) => setCmsGallery(e.target.value)} placeholder="https://foto1, https://foto2, https://foto3" className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900" />
+                  <label className="block text-xs text-neutral-600 mb-1">
+                    Link Foto Galeri Lengkap (Pisahkan dengan tanda koma jika
+                    fotonya banyak)
+                  </label>
+                  <input
+                    type="text"
+                    value={cmsGallery}
+                    onChange={(e) => setCmsGallery(e.target.value)}
+                    placeholder="https://foto1, https://foto2, https://foto3"
+                    className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                  />
                 </div>
                 <div>
-                  <label className="block text-xs text-neutral-600 mb-1">Deskripsi & Cerita Desain</label>
-                  <textarea rows={3} required value={cmsDesc} onChange={(e) => setCmsDesc(e.target.value)} placeholder="Perancangan interior hunian dengan pendekatan modern tropis..." className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"></textarea>
+                  <label className="block text-xs text-neutral-600 mb-1">
+                    Deskripsi & Cerita Desain
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={cmsDesc}
+                    onChange={(e) => setCmsDesc(e.target.value)}
+                    placeholder="Perancangan interior hunian dengan pendekatan modern tropis..."
+                    className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                  ></textarea>
                 </div>
-                <button type="submit" disabled={cmsSubmitting} className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50">
-                  <PlusCircle size={15} /> {cmsSubmitting ? "Mengunggah..." : "Publikasikan Karya ke Web"}
+                <button
+                  type="submit"
+                  disabled={cmsSubmitting}
+                  className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <PlusCircle size={15} />{" "}
+                  {cmsSubmitting
+                    ? "Mengunggah..."
+                    : "Publikasikan Karya ke Web"}
                 </button>
               </form>
             </div>
 
             <div className="bg-white border border-neutral-200 p-6">
-              <h3 className="text-base font-semibold text-neutral-900 mb-4">Daftar Karya yang Tampil di Web Publik Saat Ini</h3>
+              <h3 className="text-base font-semibold text-neutral-900 mb-4">
+                Daftar Karya yang Tampil di Web Publik Saat Ini
+              </h3>
               <div className="space-y-4">
                 {publicPortfolio.length === 0 ? (
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
                     Kamu belum mengunggah karya satupun ke database. <br />
-                    Web Publik saat ini secara otomatis sedang menampilkan karya *default/bawaan* sistem.
+                    Web Publik saat ini secara otomatis sedang menampilkan karya
+                    *default/bawaan* sistem.
                   </div>
                 ) : (
                   publicPortfolio.map((proj) => (
-                    <div key={proj.id} className="flex justify-between items-center p-4 border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 transition-colors">
+                    <div
+                      key={proj.id}
+                      className="flex justify-between items-center p-4 border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 transition-colors"
+                    >
                       <div className="flex gap-4 items-center">
                         <div className="w-20 h-14 bg-neutral-200 overflow-hidden shrink-0">
-                          <img src={proj.cover} alt="" className="w-full h-full object-cover" />
+                          <img
+                            src={proj.cover}
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
                         </div>
                         <div>
-                          <h4 className="font-medium text-sm text-neutral-900">{proj.name}</h4>
+                          <h4 className="font-medium text-sm text-neutral-900">
+                            {proj.name}
+                          </h4>
                           <p className="text-[10px] uppercase tracking-wider text-neutral-500">
                             {proj.categoryLabel} • {proj.location} • {proj.year}
                           </p>
                         </div>
                       </div>
-                      <button onClick={() => handleDeletePublicProject(proj.id)} className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer">
+                      <button
+                        onClick={() => handleDeletePublicProject(proj.id)}
+                        className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer"
+                      >
                         Hapus Karya
                       </button>
                     </div>
