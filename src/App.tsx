@@ -74,7 +74,10 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [attendanceStatus, setAttendanceStatus] = useState("Belum Absen");
+  const [attendanceStatus, setAttendanceStatus] = useState<
+    "Belum Absen" | "Hadir" | "Selesai"
+  >("Belum Absen");
+  const [attendanceDocId, setAttendanceDocId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const studioLogoUrl =
@@ -344,6 +347,40 @@ export default function App() {
     },
   ];
 
+  // ============================================================================
+  // FUNGSI CEK ABSEN HARI INI SAAT BARU LOGIN
+  // ============================================================================
+  useEffect(() => {
+    const checkTodayAttendance = async () => {
+      if (!currentUser) return;
+      try {
+        const today = new Date().toLocaleDateString();
+        const email = currentUser.email;
+        const q = query(collection(db, "attendance"));
+        const querySnapshot = await getDocs(q);
+
+        let foundStatus = "Belum Absen";
+        let foundDocId = null;
+
+        querySnapshot.forEach((doc) => {
+          const data = doc.data();
+          // Jika ada record hari ini untuk user yang login
+          if (data.email === email && data.date === today) {
+            foundStatus = data.status; // "Hadir" atau "Selesai"
+            foundDocId = doc.id;
+          }
+        });
+
+        setAttendanceStatus(foundStatus as any);
+        setAttendanceDocId(foundDocId);
+      } catch (error) {
+        console.error("Gagal mengecek absensi harian:", error);
+      }
+    };
+
+    checkTodayAttendance();
+  }, [currentUser]);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
@@ -583,22 +620,46 @@ export default function App() {
     }
   };
 
+  // ============================================================================
+  // FUNGSI ABSEN CHECK-IN DAN CHECK-OUT
+  // ============================================================================
   const handleClockIn = async () => {
     try {
       setLoading(true);
-      await addDoc(collection(db, "attendance"), {
+      const today = new Date().toLocaleDateString();
+      const docRef = await addDoc(collection(db, "attendance"), {
         name: isPrincipal
           ? "Ar. M. Iswandi, ST., IAI. (Principal)"
           : reportName || currentUser?.email,
         email: currentUser?.email,
         status: "Hadir",
+        date: today,
         timestamp: new Date().toLocaleString(),
         createdAt: serverTimestamp(),
       });
-      setAttendanceStatus("Hadir (Tercatat di Firestore!)");
+      setAttendanceDocId(docRef.id);
+      setAttendanceStatus("Hadir");
       alert("Absen Masuk berhasil dicatat!");
     } catch (error) {
       console.error("Gagal absen:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleClockOut = async () => {
+    if (!attendanceDocId) return;
+    try {
+      setLoading(true);
+      const absensiRef = doc(db, "attendance", attendanceDocId);
+      await updateDoc(absensiRef, {
+        status: "Selesai",
+        checkOutTime: new Date().toLocaleString(),
+      });
+      setAttendanceStatus("Selesai");
+      alert("Absen Pulang berhasil dicatat! Selamat beristirahat.");
+    } catch (error) {
+      console.error("Gagal check-out:", error);
     } finally {
       setLoading(false);
     }
@@ -1465,17 +1526,40 @@ export default function App() {
                   </span>
                 </p>
                 <p className="text-xs font-medium text-emerald-700 mt-2">
-                  Status: {attendanceStatus}
+                  Status: {attendanceStatus === "Hadir" ? "Hadir (Sedang Bekerja)" : attendanceStatus}
                 </p>
               </div>
-              <button
-                onClick={handleClockIn}
-                disabled={loading}
-                className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
-              >
-                <Clock size={16} />{" "}
-                {loading ? "Menyimpan..." : "Check-In Absen"}
-              </button>
+
+              {/* Dynamic Action Buttons */}
+              <div className="flex items-center">
+                {attendanceStatus === "Belum Absen" && (
+                  <button
+                    onClick={handleClockIn}
+                    disabled={loading}
+                    className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Clock size={16} />{" "}
+                    {loading ? "Menyimpan..." : "Check-In Absen"}
+                  </button>
+                )}
+
+                {attendanceStatus === "Hadir" && (
+                  <button
+                    onClick={handleClockOut}
+                    disabled={loading}
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <LogOut size={16} />{" "}
+                    {loading ? "Menyimpan..." : "Check-Out Pulang"}
+                  </button>
+                )}
+
+                {attendanceStatus === "Selesai" && (
+                  <span className="px-5 py-2.5 text-xs uppercase tracking-wider font-medium text-neutral-500 bg-neutral-100 border border-neutral-200 flex items-center gap-2">
+                    <CheckCircle2 size={16} /> Shift Selesai
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
