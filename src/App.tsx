@@ -1,0 +1,1828 @@
+import React, { useState, useEffect } from "react";
+import {
+  LayoutDashboard,
+  FolderKanban,
+  FileText,
+  Users,
+  Clock,
+  ExternalLink,
+  Building,
+  CheckCircle2,
+  UserCheck,
+  Send,
+  PlusCircle,
+  Settings,
+  Save,
+  LogIn,
+  LogOut,
+  ShieldCheck,
+  Lock,
+  Mail,
+  Phone,
+  MapPin,
+  Globe,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpRight,
+  X,
+} from "lucide-react";
+import { db } from "./firebase";
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+} from "firebase/auth";
+import {
+  collection,
+  addDoc,
+  getDocs,
+  updateDoc,
+  doc,
+  query,
+  serverTimestamp,
+} from "firebase/firestore";
+
+const auth = getAuth();
+
+export default function App() {
+  useEffect(() => {
+    document.title = "Atelier Duasisi — Architecture & Interior Design Studio";
+  }, []);
+
+  const [currentView, setCurrentView] = useState<
+    "landing" | "login" | "portal"
+  >("landing");
+  const [landingTab, setLandingTab] = useState<
+    "home" | "about" | "portfolio" | "competition" | "contact"
+  >("home");
+  const [portfolioSubCategory, setPortfolioSubCategory] = useState<
+    "all" | "commercial" | "residential" | "social" | "competition"
+  >("all");
+
+  // State untuk Hero Slider & Modal Galeri Proyek
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [selectedProjectModal, setSelectedProjectModal] = useState<any | null>(
+    null
+  );
+  const [modalImageIndex, setModalImageIndex] = useState(0);
+
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [userEmailInput, setUserEmailInput] = useState("");
+  const [userPasswordInput, setUserPasswordInput] = useState("");
+  const [isPrincipal, setIsPrincipal] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [activeTab, setActiveTab] = useState("dashboard");
+  const [attendanceStatus, setAttendanceStatus] = useState("Belum Absen");
+  const [loading, setLoading] = useState(false);
+
+  const studioLogoUrl =
+    "https://lh3.googleusercontent.com/d/14B7jKhAcB907ZCs8TUk_megRKNdANJuy";
+  const headerLogoUrl =
+    "https://lh3.googleusercontent.com/d/1WjLwdz_iVip-E7usGaZrrOkPkxMkAmKh";
+
+  // Koleksi Foto Asli Aksén Coffee (7 Foto)
+  const aksenPhotos = [
+    "https://lh3.googleusercontent.com/d/1_gPK7dqfht2VeTRqCyTL-SvL60TfwtzG",
+    "https://lh3.googleusercontent.com/d/1lGZjxAR42fHw2lOPF23Xlstkhg6yNQrE",
+    "https://lh3.googleusercontent.com/d/1AhCha2Yokhcw_RYmNdu0FbRPB6FrP2Ey",
+    "https://lh3.googleusercontent.com/d/1bQtdkkngNx_Pp8cR6kM3WctJ0S-hr1T1",
+    "https://lh3.googleusercontent.com/d/1hGgsjQ2Gqgrd0pSirnjqRn_s1-VqZcHP",
+    "https://lh3.googleusercontent.com/d/10DMTkXoBSdo60Gdpeur5WphuwJAwj8dI",
+    "https://lh3.googleusercontent.com/d/1yxYUGNFwWCwMxFLApEm5cHWtPf94RpQB",
+  ];
+
+  // Koleksi Foto Asli Aksén Coffee Backyard (9 Foto)
+  const aksenBackyardPhotos = [
+    "https://lh3.googleusercontent.com/d/1beP9BpKz-nJRWWe0EqUtZjllgtV6eNRo",
+    "https://lh3.googleusercontent.com/d/1_eizZ4A05OirrD_hwUNhlB3rO7PaYsgW",
+    "https://lh3.googleusercontent.com/d/19pSNrGGjrJwktWIrjWd-K37vNe_CaBb0",
+    "https://lh3.googleusercontent.com/d/1E6gStdKhdQv3KR04AmHo889QPexBnnAu",
+    "https://lh3.googleusercontent.com/d/17fMXoFGN5LR6dF90Ii4mITeZpvialRYi",
+    "https://lh3.googleusercontent.com/d/1JZt6RrdH7b2CoCIqceEXpoRw6QDi17B5",
+    "https://lh3.googleusercontent.com/d/1J2vJBgq9kVVi4Pa5XsL5ZA45NxIH8Q8V",
+    "https://lh3.googleusercontent.com/d/1g2SeKh5DH3ssDbFx1yclBrfo-H9yW55K",
+    "https://lh3.googleusercontent.com/d/1S24cpL8TTb7ZnikGMhgxpO2Wxc2TdNdR",
+  ];
+
+  // Koleksi Foto Asli Sanama+ Batam (6 Foto)
+  const sanamaBatamPhotos = [
+    "https://lh3.googleusercontent.com/d/1LJxQe96gcUni2smPriqkqATfpyF7q4ki",
+    "https://lh3.googleusercontent.com/d/1bCPvpMbVOGxBBNA-XnfwjkHIJQui7y98",
+    "https://lh3.googleusercontent.com/d/1JGmzmYfaNwjEIWki67dgaKd3B2MvtWaD",
+    "https://lh3.googleusercontent.com/d/1fX2zStx7OyoQWSjXICAQ7GaHkT9AsGvH",
+    "https://lh3.googleusercontent.com/d/1F0PiyeamRRdXgMmMD16YsBjOiirIwPNn",
+    "https://lh3.googleusercontent.com/d/1cD9kfEVp7C2UGlM8i1PEVv7uBC7wxb07",
+  ];
+
+  // Gabungan Slide Utama untuk Beranda (13 Slide Foto Asli)
+  const heroSlides = [
+    ...aksenPhotos.map((img, i) => ({
+      title: "Aksén Coffee — Private Slow Bar",
+      location: "Pekanbaru, Riau",
+      category: "Commercial Interior",
+      year: "2026",
+      image: img,
+      slideNumber: `0${i + 1}`,
+    })),
+    ...aksenBackyardPhotos.map((img) => ({
+      title: "Aksén Coffee Backyard",
+      location: "Pekanbaru, Riau",
+      category: "Commercial & Outdoor Space",
+      year: "2026",
+      image: img,
+    })),
+    ...sanamaBatamPhotos.map((img, i) => ({
+      title: "Sanama+ Batam",
+      location: "Batam, Kepulauan Riau",
+      category: "Commercial & Millwork",
+      year: "2026",
+      image: img,
+      slideNumber: `${i + 8 < 10 ? "0" : ""}${i + 8}`,
+    })),
+  ];
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [heroSlides.length]);
+
+  const nextSlide = () =>
+    setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
+  const prevSlide = () =>
+    setCurrentSlide(
+      (prev) => (prev - 1 + heroSlides.length) % heroSlides.length
+    );
+
+  // Daftar Proyek Portofolio Bergaya Editorial (Ala Atelier Riri)
+  const allPortfolioProjects = [
+    {
+      id: "aksen-coffee",
+      name: "Aksén Coffee — Private Slow Bar",
+      category: "commercial",
+      categoryLabel: "Commercial",
+      location: "Pekanbaru",
+      year: "2026",
+      desc: "Perancangan ruang slow bar kopi dengan eksplorasi material kayu hangat, pencahayaan intim, dan detail meja bar yang memfokuskan interaksi antara penyeduh dan penikmat kopi.",
+      cover: aksenPhotos[0],
+      gallery: aksenPhotos,
+    },
+    {
+      id: "sanama-batam",
+      name: "Sanama+ Batam",
+      category: "commercial",
+      categoryLabel: "Commercial",
+      location: "Batam",
+      year: "2026",
+      desc: "Perencanaan desain interior ruang komersial dan kedai kopi dengan pendekatan fungsional, skema material HPL kontemporer, serta eksekusi detail millwork presisi.",
+      cover: sanamaBatamPhotos[0],
+      gallery: sanamaBatamPhotos,
+    },
+    {
+      id: "sanama-delima",
+      name: "Sanama Delima",
+      category: "commercial",
+      categoryLabel: "Commercial",
+      location: "Pekanbaru",
+      year: "2026",
+      desc: "Renovasi arsitektur fasad bangunan eksisting dan penataan ulang tata ruang interior komersial dengan sentuhan identitas visual baru.",
+      cover: sanamaBatamPhotos[2],
+      gallery: [sanamaBatamPhotos[2], sanamaBatamPhotos[3]],
+    },
+    {
+      id: "grande-house",
+      name: "Grande House",
+      category: "residential",
+      categoryLabel: "Private Residence",
+      location: "Jl. Siak, Pekanbaru",
+      year: "2026",
+      desc: "Perancangan interior hunian privat dan pengerjaan furnitur kustom (millwork) dengan pendekatan ruang modern yang hangat dan abadi.",
+      cover:
+        "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?q=80&w=1200&auto=format&fit=crop",
+      gallery: [
+        "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?q=80&w=1200&auto=format&fit=crop",
+      ],
+    },
+    {
+      id: "kh-house",
+      name: "KH House",
+      category: "residential",
+      categoryLabel: "Private Residence",
+      location: "Pekanbaru",
+      year: "2026",
+      desc: "Pengembangan desain arsitektur tropis modern dan tata ruang interior yang memaksimalkan pencahayaan serta penghawaan alami.",
+      cover:
+        "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?q=80&w=1200&auto=format&fit=crop",
+      gallery: [
+        "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?q=80&w=1200&auto=format&fit=crop",
+      ],
+    },
+    {
+      id: "mr-gun-house",
+      name: "Mr. Gun House & Indekos",
+      category: "residential",
+      categoryLabel: "Private Residence",
+      location: "Pekanbaru",
+      year: "2026",
+      desc: "Konsep arsitektur hunian tinggal yang terintegrasi secara harmonis dengan unit indekos produktif dalam satu kesatuan massa bangunan.",
+      cover:
+        "https://images.unsplash.com/photo-1600573472550-8090b5e0745e?q=80&w=1200&auto=format&fit=crop",
+      gallery: [
+        "https://images.unsplash.com/photo-1600573472550-8090b5e0745e?q=80&w=1200&auto=format&fit=crop",
+      ],
+    },
+    {
+      id: "masjid-pengabdian",
+      name: "Masjid & Ruang Komunitas",
+      category: "social",
+      categoryLabel: "Pengabdian",
+      location: "Riau",
+      year: "2026",
+      desc: "Program pengabdian masyarakat melalui perancangan fasilitas ibadah yang mengedepankan kenyamanan termal tropis dan karakter lokal.",
+      cover:
+        "https://images.unsplash.com/photo-1542640244-7e672d6cef4e?q=80&w=1200&auto=format&fit=crop",
+      gallery: [
+        "https://images.unsplash.com/photo-1542640244-7e672d6cef4e?q=80&w=1200&auto=format&fit=crop",
+      ],
+    },
+    {
+      id: "sayembara-nusantara",
+      name: "Eksplorasi Sayembara Arsitektur",
+      category: "competition",
+      categoryLabel: "Sayembara",
+      location: "Nasional",
+      year: "2026",
+      desc: "Dokumentasi keikutsertaan studio dalam berbagai kompetisi dan sayembara desain arsitektur tingkat nasional sebagai laboratorium gagasan kontekstual.",
+      cover:
+        "https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1200&auto=format&fit=crop",
+      gallery: [
+        "https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1200&auto=format&fit=crop",
+      ],
+    },
+  ];
+
+  const filteredPortfolio =
+    portfolioSubCategory === "all"
+      ? allPortfolioProjects
+      : allPortfolioProjects.filter((p) => p.category === portfolioSubCategory);
+
+  const [projectsList, setProjectsList] = useState<any[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+
+  const [newProjName, setNewProjName] = useState("");
+  const [newProjCategory, setNewProjCategory] = useState(
+    "Desain Arsitektur & Interior"
+  );
+  const [newProjDesc, setNewProjDesc] = useState("");
+  const [newProjDrive, setNewProjDrive] = useState("");
+
+  const [reportName, setReportName] = useState("");
+  const [reportProject, setReportProject] = useState("KH House");
+  const [reportDesc, setReportDesc] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportsList, setReportsList] = useState<any[]>([]);
+
+  const staffList = [
+    {
+      id: 1,
+      name: "Muhammad Gusman",
+      role: "Tim Studio / Karyawan",
+      project: "Proyek Utama",
+      email: "muhammadgusman12@gmail.com",
+    },
+    {
+      id: 2,
+      name: "Ruqayyah",
+      role: "Tim Studio / Karyawan",
+      project: "Proyek Utama",
+      email: "02ruqayyahr@gmail.com",
+    },
+    {
+      id: 3,
+      name: "Saifani Nabilah",
+      role: "Magang Arsitektur",
+      project: "KH House",
+      email: "nabilahsaifani0@gmail.com",
+    },
+    {
+      id: 4,
+      name: "Aurelia Juandina Keysa",
+      role: "Magang Arsitektur",
+      project: "KH House",
+      email: "aurelliajuandinakeysa@gmail.com",
+    },
+    {
+      id: 5,
+      name: "Muhammad Alfikri Nofrianda",
+      role: "Magang Arsitektur",
+      project: "Sanama Delima",
+      email: "muhammad.alfikri6609@student.unri.ac.id",
+    },
+    {
+      id: 6,
+      name: "Nailah Amorita Azza",
+      role: "Magang Arsitektur",
+      project: "Sanama Delima",
+      email: "amoritanailah@gmail.com",
+    },
+    {
+      id: 7,
+      name: "Amelia Febrilla",
+      role: "Magang Interior",
+      project: "Sanama+ Batam",
+      email: "ameliafebrilla0217@gmail.com",
+    },
+    {
+      id: 8,
+      name: "Alifia Zafira",
+      role: "Magang Interior",
+      project: "Sanama+ Batam",
+      email: "alifiazafira53@gmail.com",
+    },
+  ];
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        setCurrentUser(user);
+        const email = user.email ? user.email.toLowerCase() : "";
+        if (
+          email === "askstudio2sisi@gmail.com" ||
+          email === "miswandi.lubis2@gmail.com"
+        ) {
+          setIsPrincipal(true);
+          setReportName("Ar. M. Iswandi, ST., IAI. (Principal)");
+        } else {
+          setIsPrincipal(false);
+          const matched = staffList.find((i) => i.email === email);
+          setReportName(matched ? matched.name : email);
+        }
+      } else {
+        setCurrentUser(null);
+        setIsPrincipal(false);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = userEmailInput.trim().toLowerCase();
+    const cleanPass = userPasswordInput.trim();
+
+    if (!cleanEmail || !cleanPass) {
+      alert("Email dan Password wajib diisi!");
+      return;
+    }
+
+    try {
+      setAuthLoading(true);
+      await signInWithEmailAndPassword(auth, cleanEmail, cleanPass);
+      setCurrentView("portal");
+    } catch (error: any) {
+      console.error("Gagal login:", error);
+      alert("Gagal masuk: Periksa kembali email dan password Anda.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      setUserEmailInput("");
+      setUserPasswordInput("");
+      setCurrentView("landing");
+    } catch (error) {
+      console.error("Gagal keluar:", error);
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser) {
+      fetchProjects();
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (activeTab === "reports" && currentUser) {
+      fetchReports();
+    }
+  }, [activeTab, currentUser]);
+
+  const fetchProjects = async () => {
+    try {
+      setProjectsLoading(true);
+      const querySnapshot = await getDocs(collection(db, "projects"));
+      const list: any[] = [];
+      querySnapshot.forEach((document) => {
+        list.push({ id: document.id, ...document.data() });
+      });
+
+      if (list.length === 0) {
+        const initialProjects = [
+          {
+            name: "KH House",
+            category: "Desain Arsitektur & Interior",
+            status: "Pengembangan DED",
+            progress: 55,
+            team: "Saifani & Aurelia",
+            driveLink:
+              "https://drive.google.com/drive/folders/1-mLyd1htQaXqhjBl2-Imkyor_DtCxsd5",
+            desc: "Penyusunan gambar kerja detail (DED) arsitektur dan tata ruang interior.",
+          },
+          {
+            name: "Sanama Delima",
+            category: "Desain Renovasi Arsitektur & Interior",
+            status: "Finalisasi Desain",
+            progress: 85,
+            team: "Fikri & Nailah",
+            driveLink:
+              "https://drive.google.com/drive/folders/13AXhFsdi9w8IlAVYltl-iCBwGl8a-EOq",
+            desc: "Konsep renovasi fasad bangunan eksisting dan interior komersial.",
+          },
+          {
+            name: "Sanama+ Batam",
+            category: "Desain Interior & Millwork",
+            status: "Selesai (Desain)",
+            progress: 100,
+            team: "Amelia & Alifia",
+            driveLink:
+              "https://drive.google.com/drive/folders/184lopXOY-jk5tVKV3GFk7Z61TZOpcuMa",
+            desc: "Perencanaan interior, skema material HPL, dan detail gambar kerja millwork.",
+          },
+          {
+            name: "Mr. Gun House & Indekos",
+            category: "Konsep Arsitektur & Komersial",
+            status: "Tahap Konsep",
+            progress: 40,
+            team: "Tim Studio Utama",
+            driveLink:
+              "https://drive.google.com/drive/folders/13_AbvdAmq_BlPlCs2r5Agm4YIutxymw1",
+            desc: "Eksplorasi gagas bentuk bangunan rumah tinggal terpadu unit indekos.",
+          },
+          {
+            name: "Nirvana C19",
+            category: "Perencanaan Interior",
+            status: "Visualisasi 3D",
+            progress: 45,
+            team: "Tim Studio Utama",
+            driveLink:
+              "https://drive.google.com/drive/folders/1e8KkSMCcTHTMGRwKDik0yfYWe5xl48JK",
+            desc: "Pemodelan 3D, pemilihan material interior, dan tata cahaya ruang.",
+          },
+          {
+            name: "Maton House A4",
+            category: "Desain Arsitektur & Interior",
+            status: "Pengembangan Konsep",
+            progress: 30,
+            team: "Tim Studio Utama",
+            driveLink:
+              "https://drive.google.com/drive/folders/1ceGZh0ZzjvbaV3VHJot2bQNVXtSzB-Er",
+            desc: "Perancangan tata letak ruang (layout) dan fasad tropis modern.",
+          },
+        ];
+        for (const p of initialProjects) {
+          await addDoc(collection(db, "projects"), p);
+        }
+        fetchProjects();
+      } else {
+        setProjectsList(list);
+      }
+    } catch (error) {
+      console.error("Gagal memuat proyek:", error);
+    } finally {
+      setProjectsLoading(false);
+    }
+  };
+
+  const handleUpdateProject = async (
+    id: string,
+    newProgress: number,
+    newStatus: string
+  ) => {
+    try {
+      const projectRef = doc(db, "projects", id);
+      await updateDoc(projectRef, {
+        progress: Number(newProgress),
+        status: newStatus,
+      });
+      alert("Progres proyek berhasil di-update secara real-time!");
+      fetchProjects();
+    } catch (error) {
+      console.error("Gagal update proyek:", error);
+    }
+  };
+
+  const handleAddProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProjName.trim()) {
+      alert("Nama proyek wajib diisi!");
+      return;
+    }
+    try {
+      await addDoc(collection(db, "projects"), {
+        name: newProjName,
+        category: newProjCategory,
+        status: "Tahap Awal",
+        progress: 10,
+        team: "Tim Studio Utama",
+        driveLink: newProjDrive || "https://drive.google.com",
+        desc: newProjDesc || "Proyek baru studio Atelier Duasisi.",
+      });
+      alert("Proyek baru berhasil ditambahkan!");
+      setNewProjName("");
+      setNewProjDesc("");
+      setNewProjDrive("");
+      fetchProjects();
+    } catch (error) {
+      console.error("Gagal menambah proyek:", error);
+    }
+  };
+
+  const fetchReports = async () => {
+    try {
+      const q = query(collection(db, "daily_reports"));
+      const querySnapshot = await getDocs(q);
+      const list: any[] = [];
+      querySnapshot.forEach((doc) => {
+        list.push({ id: doc.id, ...doc.data() });
+      });
+      setReportsList(list);
+    } catch (error) {
+      console.error("Gagal mengambil laporan:", error);
+    }
+  };
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportName.trim() || !reportDesc.trim()) {
+      alert("Nama dan deskripsi progres wajib diisi!");
+      return;
+    }
+    try {
+      setReportSubmitting(true);
+      await addDoc(collection(db, "daily_reports"), {
+        name: reportName,
+        project: reportProject,
+        description: reportDesc,
+        date: new Date().toLocaleDateString(),
+        timestamp: new Date().toLocaleTimeString(),
+        createdAt: serverTimestamp(),
+      });
+      alert("Laporan desain harian berhasil dikirim ke database!");
+      setReportDesc("");
+      fetchReports();
+    } catch (error) {
+      console.error("Gagal mengirim laporan:", error);
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
+
+  const handleClockIn = async () => {
+    try {
+      setLoading(true);
+      await addDoc(collection(db, "attendance"), {
+        name: isPrincipal
+          ? "Ar. M. Iswandi, ST., IAI. (Principal)"
+          : reportName || currentUser?.email,
+        email: currentUser?.email,
+        status: "Hadir",
+        timestamp: new Date().toLocaleString(),
+        createdAt: serverTimestamp(),
+      });
+      setAttendanceStatus("Hadir (Tercatat di Firestore!)");
+      alert("Absen Masuk berhasil dicatat!");
+    } catch (error) {
+      console.error("Gagal absen:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ============================================================================
+  // 1. TAMPILAN LANDING PAGE PUBLIK (CLEAN & MODERN ARCHITECTURAL ALA ATELIER RIRI)
+  // ============================================================================
+  if (currentView === "landing") {
+    return (
+      <div
+        className="min-h-screen bg-white font-sans text-neutral-900 flex flex-col justify-between select-none"
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {/* Minimalist Top Navigation Bar */}
+        <header className="bg-white/95 backdrop-blur-md border-b border-neutral-200 px-6 md:px-14 py-5 flex justify-between items-center sticky top-0 z-40">
+          <div
+            className="flex items-center gap-3.5 cursor-pointer group"
+            onClick={() => setLandingTab("home")}
+          >
+            <img
+              src={studioLogoUrl}
+              alt="Atelier Duasisi"
+              className="w-9 h-9 rounded-full object-cover border border-neutral-300 pointer-events-none grayscale group-hover:grayscale-0 transition-all duration-500"
+            />
+            <div>
+              <h1 className="text-xs font-semibold text-neutral-900 tracking-[0.28em] uppercase">
+                Atelier Duasisi
+              </h1>
+              <p className="text-[9px] text-neutral-400 tracking-[0.2em] uppercase mt-0.5">
+                Architecture & Interior
+              </p>
+            </div>
+          </div>
+
+          <nav className="hidden md:flex items-center gap-10">
+            {[
+              { id: "home", label: "Index" },
+              { id: "about", label: "Studio" },
+              { id: "portfolio", label: "Works" },
+              { id: "competition", label: "Competitions" },
+              { id: "contact", label: "Contact" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setLandingTab(item.id as any)}
+                className={`text-[11px] uppercase tracking-[0.22em] transition-all cursor-pointer pb-1 ${
+                  landingTab === item.id
+                    ? "text-neutral-900 font-semibold border-b border-neutral-900"
+                    : "text-neutral-400 hover:text-neutral-800"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => setCurrentView("login")}
+              className="border border-neutral-900 text-neutral-900 hover:bg-neutral-900 hover:text-white px-4 py-2 text-[10px] uppercase tracking-[0.2em] font-medium transition-all duration-300 cursor-pointer"
+            >
+              Staff Portal
+            </button>
+          </div>
+        </header>
+
+        {/* Mobile Secondary Menu */}
+        <div className="flex md:hidden justify-around border-b border-neutral-200 py-3 bg-neutral-50 px-2 overflow-x-auto">
+          {[
+            { id: "home", label: "Index" },
+            { id: "about", label: "Studio" },
+            { id: "portfolio", label: "Works" },
+            { id: "competition", label: "Competitions" },
+            { id: "contact", label: "Contact" },
+          ].map((item) => (
+            <button
+              key={item.id}
+              onClick={() => setLandingTab(item.id as any)}
+              className={`text-[10px] uppercase tracking-[0.18em] px-2 py-1 ${
+                landingTab === item.id
+                  ? "text-neutral-900 font-bold underline"
+                  : "text-neutral-400"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <main className="flex-1">
+          {/* TAB 1: BERANDA (INDEX) */}
+          {landingTab === "home" && (
+            <div>
+              {/* Fullscreen Architectural Hero Slider */}
+              <div className="relative h-[82vh] w-full bg-neutral-900 overflow-hidden">
+                {heroSlides.map((slide, idx) => (
+                  <div
+                    key={idx}
+                    className={`absolute inset-0 transition-opacity duration-1000 ease-out ${
+                      idx === currentSlide
+                        ? "opacity-100 z-10"
+                        : "opacity-0 z-0 pointer-events-none"
+                    }`}
+                  >
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent z-10" />
+                    <img
+                      src={slide.image}
+                      alt={slide.title}
+                      draggable={false}
+                      className="w-full h-full object-cover pointer-events-none transform scale-100 transition-transform duration-1000"
+                    />
+
+                    {/* Editorial Caption Overlay */}
+                    <div className="absolute bottom-12 left-6 md:left-14 right-6 md:right-14 z-20 flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-t border-white/20 pt-6">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-3 text-[10px] uppercase tracking-[0.25em] text-neutral-300">
+                          <span>{slide.category}</span>
+                          <span>—</span>
+                          <span>{slide.location}</span>
+                        </div>
+                        <h2 className="text-2xl md:text-4xl font-light text-white tracking-wide">
+                          {slide.title}
+                        </h2>
+                      </div>
+
+                      {/* Slide Controls & Counter */}
+                      <div className="flex items-center gap-6 self-end">
+                        <span className="text-xs font-mono text-white/80 tracking-widest">
+                          {idx + 1 < 10 ? `0${idx + 1}` : idx + 1} /{" "}
+                          {heroSlides.length}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={prevSlide}
+                            className="w-10 h-10 border border-white/30 hover:border-white text-white flex items-center justify-center transition-colors cursor-pointer"
+                            aria-label="Previous Slide"
+                          >
+                            <ChevronLeft size={16} />
+                          </button>
+                          <button
+                            onClick={nextSlide}
+                            className="w-10 h-10 border border-white/30 hover:border-white text-white flex items-center justify-center transition-colors cursor-pointer"
+                            aria-label="Next Slide"
+                          >
+                            <ChevronRight size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Minimalist Studio Philosophy Section */}
+              <section className="max-w-6xl mx-auto px-6 md:px-14 py-24 border-b border-neutral-200">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-12 items-start">
+                  <div className="md:col-span-4">
+                    <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                      01 / Philosophy
+                    </span>
+                    <h3 className="text-xl font-normal text-neutral-900 tracking-wide">
+                      Contextual Form & Timeless Spatial Experience
+                    </h3>
+                  </div>
+                  <div className="md:col-span-8 space-y-6 text-neutral-600 font-light leading-relaxed text-base md:text-lg">
+                    <p>
+                      Didirikan pada tahun 2020 di Kota Pekanbaru, Provinsi
+                      Riau,{" "}
+                      <strong className="font-medium text-neutral-900">
+                        Atelier Duasisi
+                      </strong>{" "}
+                      bergerak di bidang perencanaan, perancangan, serta
+                      pengembangan desain arsitektur dan interior.
+                    </p>
+                    <p>
+                      Kami mengusung pendekatan desain yang mengedepankan
+                      keseimbangan antara fungsi, estetika, dan keberlanjutan.
+                      Setiap proyek dirancang dengan mempertimbangkan kebutuhan
+                      pengguna, kondisi lingkungan, serta karakter lokal
+                      sehingga menghasilkan ruang yang kontekstual dan bernilai
+                      jangka panjang.
+                    </p>
+                    <div className="pt-4">
+                      <button
+                        onClick={() => setLandingTab("about")}
+                        className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-neutral-900 font-medium border-b border-neutral-900 pb-1 hover:opacity-60 transition-opacity cursor-pointer"
+                      >
+                        Read Studio Profile <ArrowUpRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Selected Works Preview on Homepage */}
+              <section className="max-w-6xl mx-auto px-6 md:px-14 py-24">
+                <div className="flex justify-between items-end mb-14">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                      02 / Selected Works
+                    </span>
+                    <h3 className="text-2xl font-light text-neutral-900 tracking-wide">
+                      Featured Projects
+                    </h3>
+                  </div>
+                  <button
+                    onClick={() => setLandingTab("portfolio")}
+                    className="text-[11px] uppercase tracking-[0.2em] text-neutral-500 hover:text-neutral-900 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    View All Works <ArrowUpRight size={14} />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+                  {allPortfolioProjects.slice(0, 2).map((proj) => (
+                    <div
+                      key={proj.id}
+                      onClick={() => {
+                        setSelectedProjectModal(proj);
+                        setModalImageIndex(0);
+                      }}
+                      className="group cursor-pointer space-y-4"
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden bg-neutral-100 relative">
+                        <img
+                          src={proj.cover}
+                          alt={proj.name}
+                          draggable={false}
+                          className="w-full h-full object-cover pointer-events-none group-hover:scale-105 transition-transform duration-700 ease-out"
+                        />
+                        <div className="absolute bottom-4 right-4 bg-white/90 backdrop-blur-sm px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-neutral-900">
+                          {proj.gallery.length} Photos
+                        </div>
+                      </div>
+                      <div className="flex justify-between items-start pt-2 border-t border-neutral-200">
+                        <div>
+                          <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                            {proj.categoryLabel} — {proj.location}
+                          </span>
+                          <h4 className="text-lg font-normal text-neutral-900 mt-1 group-hover:underline">
+                            {proj.name}
+                          </h4>
+                        </div>
+                        <span className="text-xs text-neutral-400 font-mono">
+                          {proj.year}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 2: STUDIO (TENTANG KAMI) */}
+          {landingTab === "about" && (
+            <div className="max-w-5xl mx-auto px-6 md:px-14 py-20 space-y-20">
+              <div className="border-b border-neutral-200 pb-12">
+                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-3">
+                  Studio Profile
+                </span>
+                <h2 className="text-3xl md:text-5xl font-light text-neutral-900 tracking-tight leading-tight">
+                  Atelier Duasisi
+                </h2>
+                <p className="text-xs uppercase tracking-[0.2em] text-neutral-400 mt-4">
+                  Pekanbaru, Riau — Established 2020
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-12 items-start">
+                <div className="md:col-span-4 space-y-6">
+                  <div className="aspect-square w-36 overflow-hidden border border-neutral-200 p-4 flex items-center justify-center bg-neutral-50">
+                    <img
+                      src={studioLogoUrl}
+                      alt="Logo Atelier Duasisi"
+                      className="w-full h-full object-contain pointer-events-none"
+                    />
+                  </div>
+                  <div className="space-y-1 border-t border-neutral-200 pt-4">
+                    <p className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                      Principal Architect
+                    </p>
+                    <p className="text-sm font-medium text-neutral-900">
+                      Ar. M. Iswandi, ST., IAI.
+                    </p>
+                    <p className="text-xs text-neutral-500">
+                      Ikatan Arsitek Indonesia (IAI) — STRA Registered
+                    </p>
+                  </div>
+                </div>
+
+                <div className="md:col-span-8 space-y-6 text-neutral-600 font-light leading-relaxed text-base">
+                  <p>
+                    <strong className="font-medium text-neutral-900">
+                      Atelier Duasisi
+                    </strong>{" "}
+                    merupakan studio konsultan arsitektur dan desain interior
+                    yang berlokasi di Kota Pekanbaru, Provinsi Riau. Studio ini
+                    didirikan pada tahun 2020 dan bergerak di bidang
+                    perencanaan, perancangan, serta pengembangan desain
+                    arsitektur dan interior.
+                  </p>
+                  <p>
+                    Atelier Duasisi mengusung pendekatan desain yang
+                    mengedepankan keseimbangan antara fungsi, estetika, dan
+                    keberlanjutan. Setiap proyek dirancang dengan
+                    mempertimbangkan kebutuhan pengguna, kondisi lingkungan,
+                    serta karakter lokal sehingga menghasilkan desain yang
+                    kontekstual dan bernilai jangka panjang.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-neutral-200">
+                    <div>
+                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                        Discipline 01
+                      </span>
+                      <p className="text-sm font-medium text-neutral-900 mt-1">
+                        Architectural Design
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                        Discipline 02
+                      </span>
+                      <p className="text-sm font-medium text-neutral-900 mt-1">
+                        Interior & Millwork
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                        Discipline 03
+                      </span>
+                      <p className="text-sm font-medium text-neutral-900 mt-1">
+                        Spatial Planning
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: WORKS (PORTOFOLIO BERSIH ALA ATELIER RIRI) */}
+          {landingTab === "portfolio" && (
+            <div className="max-w-6xl mx-auto px-6 md:px-14 py-20 space-y-14">
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-neutral-200 pb-8">
+                <div>
+                  <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                    Selected Archive
+                  </span>
+                  <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">
+                    Works & Projects
+                  </h2>
+                </div>
+
+                {/* Minimalist Category Filter */}
+                <div className="flex flex-wrap gap-6">
+                  {[
+                    { id: "all", label: "All" },
+                    { id: "commercial", label: "Commercial" },
+                    { id: "residential", label: "Private Residence" },
+                    { id: "social", label: "Pengabdian" },
+                    { id: "competition", label: "Sayembara" },
+                  ].map((cat) => (
+                    <button
+                      key={cat.id}
+                      onClick={() => setPortfolioSubCategory(cat.id as any)}
+                      className={`text-[11px] uppercase tracking-[0.2em] pb-1 cursor-pointer transition-all ${
+                        portfolioSubCategory === cat.id
+                          ? "text-neutral-900 font-semibold border-b border-neutral-900"
+                          : "text-neutral-400 hover:text-neutral-800"
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Clean Architectural Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-16">
+                {filteredPortfolio.map((proj, index) => (
+                  <div
+                    key={proj.id}
+                    onClick={() => {
+                      setSelectedProjectModal(proj);
+                      setModalImageIndex(0);
+                    }}
+                    className="group cursor-pointer flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="aspect-[16/10] w-full bg-neutral-100 overflow-hidden relative">
+                        <img
+                          src={proj.cover}
+                          alt={proj.name}
+                          draggable={false}
+                          className="w-full h-full object-cover pointer-events-none group-hover:scale-105 transition-transform duration-700 ease-out"
+                        />
+                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors duration-300 flex items-center justify-center">
+                          <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-white text-neutral-900 text-[10px] uppercase tracking-[0.2em] px-4 py-2 font-medium">
+                            View Gallery ({proj.gallery.length})
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="pt-5 space-y-2">
+                        <div className="flex justify-between items-center text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                          <span>
+                            0{index + 1} / {proj.categoryLabel}
+                          </span>
+                          <span>
+                            {proj.location} — {proj.year}
+                          </span>
+                        </div>
+                        <h3 className="text-xl font-normal text-neutral-900 group-hover:underline">
+                          {proj.name}
+                        </h3>
+                        <p className="text-xs text-neutral-500 font-light leading-relaxed pt-1">
+                          {proj.desc}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: SAYEMBARA */}
+          {landingTab === "competition" && (
+            <div className="max-w-5xl mx-auto px-6 md:px-14 py-20 space-y-12">
+              <div className="border-b border-neutral-200 pb-8">
+                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                  Design Research & Competitions
+                </span>
+                <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">
+                  Sayembara Arsitektur
+                </h2>
+              </div>
+              <p className="text-neutral-600 font-light leading-relaxed text-base max-w-3xl">
+                Selain menangani proyek komersial dan residensial privat,
+                Atelier Duasisi secara aktif menjadikan ajang sayembara
+                arsitektur nasional sebagai ruang eksplorasi ide, tipologi
+                bangunan baru, serta respon terhadap konteks iklim dan budaya
+                lokal.
+              </p>
+            </div>
+          )}
+
+          {/* TAB 5: KONTAK */}
+          {landingTab === "contact" && (
+            <div className="max-w-5xl mx-auto px-6 md:px-14 py-20 space-y-16">
+              <div className="border-b border-neutral-200 pb-8">
+                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                  Inquiries & Collaboration
+                </span>
+                <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">
+                  Contact Studio
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                    Location
+                  </span>
+                  <p className="text-sm font-medium text-neutral-900">
+                    Pekanbaru, Provinsi Riau
+                  </p>
+                  <p className="text-xs text-neutral-500 font-light">
+                    Indonesia
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                    Direct Contact
+                  </span>
+                  <p className="text-sm font-medium text-neutral-900">
+                    <a
+                      href="https://wa.me/6285121554122"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:underline"
+                    >
+                      +62 851-2155-4122 (WhatsApp)
+                    </a>
+                  </p>
+                  <p className="text-xs text-neutral-500 font-light">
+                    <a
+                      href="mailto:askstudio2sisi@gmail.com"
+                      className="hover:underline"
+                    >
+                      askstudio2sisi@gmail.com
+                    </a>
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                    Social Channels
+                  </span>
+                  <div className="space-y-1 text-sm font-medium text-neutral-900">
+                    <a
+                      href="https://www.instagram.com/atelier_duasisi/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block hover:underline"
+                    >
+                      Instagram — @atelier_duasisi
+                    </a>
+                    <a
+                      href="https://www.youtube.com/@atelier2sisi"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block hover:underline"
+                    >
+                      YouTube — @atelier2sisi
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+
+        {/* MODAL LIGHTBOX GALERI PROYEK (SLIDESHOW FOTO ASLI TANPA LINK GDRIVE) */}
+        {selectedProjectModal && (
+          <div className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-6 md:p-12">
+            <div className="flex justify-between items-center text-white border-b border-white/15 pb-4">
+              <div>
+                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block">
+                  {selectedProjectModal.categoryLabel} —{" "}
+                  {selectedProjectModal.location}
+                </span>
+                <h3 className="text-lg md:text-xl font-light tracking-wide mt-0.5">
+                  {selectedProjectModal.name}
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedProjectModal(null)}
+                className="text-white/70 hover:text-white p-2 cursor-pointer"
+              >
+                <X size={24} />
+              </button>
+            </div>
+
+            <div className="relative flex-1 flex items-center justify-center my-6 overflow-hidden">
+              <img
+                src={selectedProjectModal.gallery[modalImageIndex]}
+                alt={selectedProjectModal.name}
+                draggable={false}
+                className="max-h-[70vh] max-w-full object-contain pointer-events-none select-none"
+              />
+
+              {selectedProjectModal.gallery.length > 1 && (
+                <>
+                  <button
+                    onClick={() =>
+                      setModalImageIndex(
+                        (prev) =>
+                          (prev - 1 + selectedProjectModal.gallery.length) %
+                          selectedProjectModal.gallery.length
+                      )
+                    }
+                    className="absolute left-2 md:left-6 w-11 h-11 bg-black/50 hover:bg-black text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                  <button
+                    onClick={() =>
+                      setModalImageIndex(
+                        (prev) =>
+                          (prev + 1) % selectedProjectModal.gallery.length
+                      )
+                    }
+                    className="absolute right-2 md:right-6 w-11 h-11 bg-black/50 hover:bg-black text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-between items-center text-xs text-neutral-400 border-t border-white/15 pt-4">
+              <p className="max-w-2xl font-light truncate">
+                {selectedProjectModal.desc}
+              </p>
+              <span className="font-mono text-white">
+                {modalImageIndex + 1} / {selectedProjectModal.gallery.length}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Minimalist Architectural Footer */}
+        <footer className="border-t border-neutral-200 px-6 md:px-14 py-10 flex flex-col md:flex-row justify-between items-center gap-4 text-[11px] text-neutral-400 tracking-[0.15em] uppercase">
+          <p>
+            © {new Date().getFullYear()} Atelier Duasisi. All Rights Reserved.
+          </p>
+          <p>Pekanbaru, Riau — Indonesia</p>
+        </footer>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // 2. TAMPILAN HALAMAN LOGIN INTERNAL (CLEAN MINIMALIST)
+  // ============================================================================
+  if (currentView === "login") {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-neutral-50 font-sans px-4">
+        <div className="bg-white border border-neutral-200 p-8 md:p-12 w-full max-w-md">
+          <div className="mb-8 flex flex-col items-center text-center">
+            <img
+              src={studioLogoUrl}
+              alt="Logo"
+              className="w-12 h-12 rounded-full object-cover border border-neutral-300 mb-4"
+            />
+            <h1 className="text-sm font-semibold text-neutral-900 tracking-[0.25em] uppercase">
+              Atelier Duasisi
+            </h1>
+            <p className="text-[11px] text-neutral-400 tracking-[0.15em] uppercase mt-1">
+              Internal Workspace Portal
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div>
+              <label className="block text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-2">
+                Registered Email
+              </label>
+              <input
+                type="email"
+                required
+                value={userEmailInput}
+                onChange={(e) => setUserEmailInput(e.target.value)}
+                placeholder="name@email.com"
+                className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 text-sm text-neutral-900 focus:outline-none focus:border-neutral-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-2">
+                Access Password
+              </label>
+              <input
+                type="password"
+                required
+                value={userPasswordInput}
+                onChange={(e) => setUserPasswordInput(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 text-sm text-neutral-900 focus:outline-none focus:border-neutral-900"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.2em] font-medium py-3.5 transition-all cursor-pointer mt-2 disabled:opacity-50"
+            >
+              {authLoading ? "Authenticating..." : "Sign In"}
+            </button>
+          </form>
+
+          <div className="mt-8 pt-6 border-t border-neutral-200 text-center">
+            <button
+              onClick={() => setCurrentView("landing")}
+              className="text-[11px] uppercase tracking-[0.18em] text-neutral-500 hover:text-neutral-900 cursor-pointer"
+            >
+              ← Back to Public Website
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // 3. TAMPILAN PORTAL KERJA INTERNAL (SETELAH LOGIN)
+  // ============================================================================
+  return (
+    <div className="flex h-screen bg-neutral-50 font-sans text-neutral-900">
+      <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex">
+        <div className="p-6">
+          <div className="mb-10 flex items-center gap-3">
+            <img
+              src={studioLogoUrl}
+              alt="Logo Studio"
+              className="w-9 h-9 rounded-full object-cover bg-white"
+            />
+            <div>
+              <h1 className="text-xs font-bold text-white tracking-[0.2em]">
+                ATELIER DUASISI
+              </h1>
+              <p className="text-[10px] text-neutral-400">
+                {isPrincipal ? "Principal Access" : "Staff / Intern Access"}
+              </p>
+            </div>
+          </div>
+
+          <nav className="space-y-1">
+            <button
+              onClick={() => setActiveTab("dashboard")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "dashboard"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
+              <LayoutDashboard size={16} /> Dashboard
+            </button>
+            <button
+              onClick={() => setActiveTab("projects")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "projects"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
+              <FolderKanban size={16} /> Ruang Proyek
+            </button>
+
+            {isPrincipal && (
+              <button
+                onClick={() => setActiveTab("manage")}
+                className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === "manage"
+                    ? "bg-white text-neutral-900 font-semibold"
+                    : "hover:bg-neutral-800 text-neutral-400"
+                }`}
+              >
+                <Settings size={16} /> Panel Principal
+              </button>
+            )}
+
+            <button
+              onClick={() => setActiveTab("reports")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "reports"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
+              <FileText size={16} /> Laporan Desain
+            </button>
+            <button
+              onClick={() => setActiveTab("admin")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "admin"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
+              <Users size={16} /> Tim Studio
+            </button>
+          </nav>
+        </div>
+
+        <div className="p-6 border-t border-neutral-800 space-y-4">
+          <div className="overflow-hidden">
+            <p className="text-xs font-medium text-white truncate">
+              {currentUser?.email}
+            </p>
+            <p className="text-[10px] text-neutral-500">
+              {isPrincipal ? "Principal Architect" : "Studio Staff / Intern"}
+            </p>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full border border-neutral-700 hover:border-rose-500 text-neutral-400 hover:text-rose-400 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <LogOut size={14} /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      <main className="flex-1 overflow-y-auto p-8">
+        <header className="flex justify-between items-center mb-8 pb-4 border-b border-neutral-200">
+          <div>
+            <img
+              src={headerLogoUrl}
+              alt="Atelier Duasisi"
+              className="h-8 object-contain pointer-events-none"
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setCurrentView("landing")}
+              className="bg-white hover:bg-neutral-100 text-neutral-900 px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 transition-all cursor-pointer"
+            >
+              Public Website ↗
+            </button>
+          </div>
+        </header>
+
+        {activeTab === "dashboard" && (
+          <div className="space-y-6">
+            <div className="bg-white p-6 border border-neutral-200 flex justify-between items-center">
+              <div>
+                <h3 className="text-base font-semibold text-neutral-900">
+                  Absensi Kehadiran Harian
+                </h3>
+                <p className="text-xs text-neutral-500 mt-1">
+                  Akun:{" "}
+                  <span className="font-medium text-neutral-900">
+                    {currentUser?.email}
+                  </span>
+                </p>
+                <p className="text-xs font-medium text-emerald-700 mt-2">
+                  Status: {attendanceStatus}
+                </p>
+              </div>
+              <button
+                onClick={handleClockIn}
+                disabled={loading}
+                className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                <Clock size={16} />{" "}
+                {loading ? "Menyimpan..." : "Check-In Absen"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="bg-white p-6 border border-neutral-200">
+                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  Proyek Desain Aktif
+                </span>
+                <p className="text-3xl font-light text-neutral-900 mt-2">
+                  {projectsList.length}
+                </p>
+              </div>
+              <div className="bg-white p-6 border border-neutral-200">
+                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  Total Tim Studio
+                </span>
+                <p className="text-3xl font-light text-neutral-900 mt-2">
+                  8 Orang
+                </p>
+              </div>
+              <div className="bg-white p-6 border border-neutral-200">
+                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  Status Akses
+                </span>
+                <p className="text-sm font-semibold text-neutral-900 mt-3 flex items-center gap-1.5">
+                  <ShieldCheck size={16} />{" "}
+                  {isPrincipal
+                    ? "Full Admin (Principal)"
+                    : "Staff / Intern Verified"}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "projects" && (
+          <div>
+            {projectsLoading ? (
+              <div className="text-center py-12 text-neutral-400 text-sm">
+                Memuat data proyek...
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {projectsList.map((project) => (
+                  <div
+                    key={project.id}
+                    className="bg-white p-6 border border-neutral-200 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex justify-between items-start mb-3">
+                        <div>
+                          <span className="text-[10px] uppercase tracking-wider text-neutral-400">
+                            {project.category}
+                          </span>
+                          <h3 className="text-lg font-medium text-neutral-900 mt-1">
+                            {project.name}
+                          </h3>
+                        </div>
+                        <Building className="text-neutral-300" size={20} />
+                      </div>
+                      <p className="text-xs text-neutral-500 mb-4">
+                        {project.desc}
+                      </p>
+
+                      <div className="mb-4 bg-neutral-50 px-3 py-2 border border-neutral-200 flex items-center gap-2">
+                        <UserCheck
+                          size={14}
+                          className="text-neutral-700 shrink-0"
+                        />
+                        <span className="text-xs text-neutral-700">
+                          Tim: {project.team}
+                        </span>
+                      </div>
+
+                      <div className="mb-4">
+                        <div className="flex justify-between text-xs text-neutral-600 mb-1">
+                          <span>Tahap: {project.status}</span>
+                          <span>{project.progress}%</span>
+                        </div>
+                        <div className="w-full bg-neutral-200 h-1.5 overflow-hidden">
+                          <div
+                            className="bg-neutral-900 h-full transition-all duration-500"
+                            style={{ width: `${project.progress}%` }}
+                          ></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-4 border-t border-neutral-200 flex justify-between items-center">
+                      <span className="text-xs text-neutral-500 flex items-center gap-1">
+                        <CheckCircle2 size={14} className="text-emerald-600" />{" "}
+                        Internal DED & 3D
+                      </span>
+                      <a
+                        href={project.driveLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider font-medium text-neutral-900 hover:underline"
+                      >
+                        Buka Drive <ExternalLink size={14} />
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "manage" && isPrincipal && (
+          <div className="space-y-8">
+            <div className="bg-white p-6 border border-neutral-200">
+              <h3 className="text-base font-semibold text-neutral-900 mb-4 flex items-center gap-2">
+                <PlusCircle size={18} /> Tambah Proyek Desain Baru
+              </h3>
+              <form onSubmit={handleAddProject} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Nama Proyek
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newProjName}
+                      onChange={(e) => setNewProjName(e.target.value)}
+                      placeholder="Contoh: Villa Mawar Pekanbaru"
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Kategori Layanan
+                    </label>
+                    <select
+                      value={newProjCategory}
+                      onChange={(e) => setNewProjCategory(e.target.value)}
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white"
+                    >
+                      <option value="Desain Arsitektur & Interior">
+                        Desain Arsitektur & Interior
+                      </option>
+                      <option value="Desain Renovasi Arsitektur & Interior">
+                        Desain Renovasi
+                      </option>
+                      <option value="Desain Interior & Millwork">
+                        Desain Interior & Millwork
+                      </option>
+                      <option value="Konsep Arsitektur & Komersial">
+                        Konsep Arsitektur & Komersial
+                      </option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1">
+                    Link Folder Google Drive (Internal)
+                  </label>
+                  <input
+                    type="url"
+                    value={newProjDrive}
+                    onChange={(e) => setNewProjDrive(e.target.value)}
+                    placeholder="https://drive.google.com/drive/folders/..."
+                    className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1">
+                    Deskripsi Singkat Proyek
+                  </label>
+                  <input
+                    type="text"
+                    value={newProjDesc}
+                    onChange={(e) => setNewProjDesc(e.target.value)}
+                    placeholder="Penyusunan konsep fasad dan layout..."
+                    className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 cursor-pointer"
+                >
+                  <PlusCircle size={15} /> Tambahkan Proyek
+                </button>
+              </form>
+            </div>
+
+            <div className="bg-white border border-neutral-200 p-6">
+              <h3 className="text-base font-semibold text-neutral-900 mb-4">
+                Update Progres & Status Proyek Aktif
+              </h3>
+              <div className="space-y-4">
+                {projectsList.map((project) => (
+                  <ProjectUpdateCard
+                    key={project.id}
+                    project={project}
+                    onUpdate={handleUpdateProject}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "admin" && (
+          <div className="bg-white border border-neutral-200">
+            <div className="p-6 border-b border-neutral-200 flex justify-between items-center">
+              <div>
+                <h3 className="text-base font-semibold text-neutral-900">
+                  Daftar Tim Studio Atelier Duasisi
+                </h3>
+                <p className="text-xs text-neutral-500">
+                  Karyawan dan tim magang aktif
+                </p>
+              </div>
+              <span className="text-xs font-medium px-3 py-1 bg-neutral-100 text-neutral-800">
+                Total: 8 Orang
+              </span>
+            </div>
+            <div className="divide-y divide-neutral-200">
+              {staffList.map((staff) => (
+                <div
+                  key={staff.id}
+                  className="p-4 px-6 flex justify-between items-center hover:bg-neutral-50"
+                >
+                  <div>
+                    <h4 className="font-medium text-sm text-neutral-900">
+                      {staff.name}
+                    </h4>
+                    <p className="text-xs text-neutral-500">
+                      {staff.email} • {staff.role}
+                    </p>
+                  </div>
+                  <span className="text-xs px-3 py-1 bg-neutral-100 text-neutral-800 border border-neutral-200">
+                    {staff.project}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "reports" && (
+          <div className="space-y-8">
+            <div className="bg-white p-6 border border-neutral-200">
+              <h3 className="text-base font-semibold text-neutral-900 mb-4 flex items-center gap-2">
+                <PlusCircle size={18} /> Input Laporan Progres Desain Harian
+              </h3>
+              <form onSubmit={handleReportSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Nama Pembuat Laporan
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={reportName}
+                      onChange={(e) => setReportName(e.target.value)}
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Pilih Proyek Studio
+                    </label>
+                    <select
+                      value={reportProject}
+                      onChange={(e) => setReportProject(e.target.value)}
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white"
+                    >
+                      {projectsList.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1">
+                    Deskripsi Progres / Kendala Desain
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={reportDesc}
+                    onChange={(e) => setReportDesc(e.target.value)}
+                    placeholder="Tuliskan detail pekerjaan gambar kerja (DED), revisi layout, atau progres visualisasi 3D..."
+                    className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                  ></textarea>
+                </div>
+                <button
+                  type="submit"
+                  disabled={reportSubmitting}
+                  className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  <Send size={14} />{" "}
+                  {reportSubmitting ? "Mengirim..." : "Kirim Laporan"}
+                </button>
+              </form>
+            </div>
+
+            <div className="bg-white border border-neutral-200">
+              <div className="p-6 border-b border-neutral-200 flex justify-between items-center">
+                <h3 className="text-base font-semibold text-neutral-900">
+                  Riwayat Laporan Progres Masuk
+                </h3>
+              </div>
+              <div className="divide-y divide-neutral-200">
+                {reportsList.length === 0 ? (
+                  <div className="p-8 text-center text-neutral-400 text-sm">
+                    Belum ada laporan harian yang dikirim.
+                  </div>
+                ) : (
+                  reportsList.map((rep) => (
+                    <div key={rep.id} className="p-6">
+                      <div className="flex justify-between items-start mb-2">
+                        <div>
+                          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-neutral-100 text-neutral-800">
+                            {rep.project}
+                          </span>
+                          <h4 className="font-medium text-sm text-neutral-900 mt-2">
+                            {rep.name}
+                          </h4>
+                        </div>
+                        <span className="text-xs text-neutral-400">
+                          {rep.date} • {rep.timestamp}
+                        </span>
+                      </div>
+                      <p className="text-xs text-neutral-600 mt-2 bg-neutral-50 p-3 border border-neutral-200">
+                        {rep.description}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function ProjectUpdateCard({
+  project,
+  onUpdate,
+}: {
+  project: any;
+  onUpdate: any;
+}) {
+  const [status, setStatus] = useState(project.status);
+  const [progress, setProgress] = useState(project.progress);
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    setSaving(true);
+    await onUpdate(project.id, progress, status);
+    setSaving(false);
+  };
+
+  return (
+    <div className="p-4 border border-neutral-200 bg-neutral-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div className="w-full md:w-1/3">
+        <h4 className="font-medium text-sm text-neutral-900">{project.name}</h4>
+        <p className="text-xs text-neutral-500">{project.category}</p>
+      </div>
+      <div className="w-full md:w-1/3 space-y-2">
+        <div>
+          <label className="block text-[10px] uppercase tracking-wider text-neutral-500">
+            Status Tahap
+          </label>
+          <input
+            type="text"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="w-full px-3 py-1.5 bg-white border border-neutral-300 text-xs text-neutral-900"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] uppercase tracking-wider text-neutral-500">
+            Progres ({progress}%)
+          </label>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={progress}
+            onChange={(e) => setProgress(Number(e.target.value))}
+            className="w-full accent-neutral-900 cursor-pointer"
+          />
+        </div>
+      </div>
+      <div>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="bg-neutral-900 hover:bg-neutral-800 text-white px-4 py-2 text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+        >
+          <Save size={14} /> {saving ? "Menyimpan..." : "Simpan"}
+        </button>
+      </div>
+    </div>
+  );
+}
