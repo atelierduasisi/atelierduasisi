@@ -1282,8 +1282,63 @@ export default function App() {
   // 3. TAMPILAN PORTAL KERJA INTERNAL (SETELAH LOGIN)
   // ============================================================================
   return (
-    <div className="flex h-screen bg-neutral-50 font-sans text-neutral-900">
+    <div className="flex flex-col md:flex-row h-screen bg-neutral-50 font-sans text-neutral-900 overflow-hidden">
       <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex">
+        {/* Navigasi Khusus HP */}
+        <div className="flex md:hidden overflow-x-auto gap-2 p-3 bg-white border-b border-neutral-200 text-xs uppercase tracking-wider shrink-0 w-full shadow-sm z-50">
+          <button
+            onClick={() => setActiveTab("dashboard")}
+            className={`px-3 py-1.5 whitespace-nowrap rounded ${
+              activeTab === "dashboard"
+                ? "bg-neutral-900 text-white font-semibold"
+                : "bg-neutral-100 text-neutral-700"
+            }`}
+          >
+            Dashboard
+          </button>
+          <button
+            onClick={() => setActiveTab("projects")}
+            className={`px-3 py-1.5 whitespace-nowrap rounded ${
+              activeTab === "projects"
+                ? "bg-neutral-900 text-white font-semibold"
+                : "bg-neutral-100 text-neutral-700"
+            }`}
+          >
+            Proyek
+          </button>
+          {isPrincipal && (
+            <button
+              onClick={() => setActiveTab("manage")}
+              className={`px-3 py-1.5 whitespace-nowrap rounded ${
+                activeTab === "manage"
+                  ? "bg-neutral-900 text-white font-semibold"
+                  : "bg-neutral-100 text-neutral-700"
+              }`}
+            >
+              Principal
+            </button>
+          )}
+          <button
+            onClick={() => setActiveTab("reports")}
+            className={`px-3 py-1.5 whitespace-nowrap rounded ${
+              activeTab === "reports"
+                ? "bg-neutral-900 text-white font-semibold"
+                : "bg-neutral-100 text-neutral-700"
+            }`}
+          >
+            Laporan
+          </button>
+          <button
+            onClick={() => setActiveTab("admin")}
+            className={`px-3 py-1.5 whitespace-nowrap rounded ${
+              activeTab === "admin"
+                ? "bg-neutral-900 text-white font-semibold"
+                : "bg-neutral-100 text-neutral-700"
+            }`}
+          >
+            Tim
+          </button>
+        </div>
         <div className="p-6">
           <div className="mb-10 flex items-center gap-3">
             <img
