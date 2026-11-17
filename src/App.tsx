@@ -95,7 +95,7 @@ export default function App() {
   const [cmsSubmitting, setCmsSubmitting] = useState(false);
 
   const studioLogoUrl =
-    "https://lh3.googleusercontent.com/d/14B7jKhAcB907ZCs8TUk_megRKNdANJuy";
+    "https://drive.google.com/file/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF/view?usp=drive_link";
   const headerLogoUrl =
     "https://lh3.googleusercontent.com/d/1WjLwdz_iVip-E7usGaZrrOkPkxMkAmKh";
 
