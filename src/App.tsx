@@ -153,7 +153,7 @@ export default function App() {
       slideNumber: `0${i + 1}`,
     })),
     ...aksenBackyardPhotos.map((img) => ({
-      title: "Aksén Coffee Backyard",
+      title: "Aksén Coffee — Backyard",
       location: "Pekanbaru, Riau",
       category: "Commercial & Outdoor Space",
       year: "2026",
