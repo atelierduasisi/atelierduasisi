@@ -9,6 +9,7 @@ import {
   Building,
   CheckCircle2,
   UserCheck,
+  Briefcase,
   Send,
   PlusCircle,
   Settings,
@@ -31,6 +32,7 @@ import {
 } from "lucide-react";
 import { db } from "./firebase";
 import InternshipManager from "./InternshipManager";
+import StaffStudioManager from "./StaffStudioManager";
 import {
   getAuth,
   signInWithEmailAndPassword,
@@ -1395,16 +1397,6 @@ export default function App() {
   return (
     <div className="flex flex-col md:flex-row h-screen bg-neutral-50 font-sans text-neutral-900 overflow-hidden">
       {/* NAVIGASI MOBILE (Di Tampilan HP) */}
-      <button
-        onClick={() => setActiveTab("interns")}
-        className={`px-3 py-1.5 whitespace-nowrap rounded ${
-          activeTab === "interns"
-            ? "bg-neutral-900 text-white font-semibold"
-            : "bg-neutral-100 text-neutral-700"
-        }`}
-      >
-        Magang
-      </button>
       <div className="flex md:hidden overflow-x-auto gap-2 p-3 bg-white border-b border-neutral-200 text-xs uppercase tracking-wider shrink-0 w-full shadow-sm z-50">
         <button
           onClick={() => setActiveTab("dashboard")}
@@ -1461,6 +1453,26 @@ export default function App() {
           Laporan
         </button>
         <button
+          onClick={() => setActiveTab("staff_studio")}
+          className={`px-3 py-1.5 whitespace-nowrap rounded ${
+            activeTab === "staff_studio"
+              ? "bg-neutral-900 text-white font-semibold"
+              : "bg-neutral-100 text-neutral-700"
+          }`}
+        >
+          Staff Studio
+        </button>
+        <button
+          onClick={() => setActiveTab("interns")}
+          className={`px-3 py-1.5 whitespace-nowrap rounded ${
+            activeTab === "interns"
+              ? "bg-neutral-900 text-white font-semibold"
+              : "bg-neutral-100 text-neutral-700"
+          }`}
+        >
+          Magang
+        </button>
+        <button
           onClick={() => setActiveTab("admin")}
           className={`px-3 py-1.5 whitespace-nowrap rounded ${
             activeTab === "admin"
@@ -1472,18 +1484,8 @@ export default function App() {
         </button>
       </div>
 
+      {/* NAVIGASI DESKTOP / LAPTOP */}
       <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex">
-        {/* NAVIGASI DESKTOP / LAPTOP */}
-        <button
-          onClick={() => setActiveTab("interns")}
-          className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-            activeTab === "interns"
-              ? "bg-white text-neutral-900 font-semibold"
-              : "hover:bg-neutral-800 text-neutral-400"
-          }`}
-        >
-          <UserCheck size={16} /> Staff Magang
-        </button>
         <div className="p-6">
           <div className="mb-10 flex items-center gap-3">
             <img
@@ -1557,6 +1559,26 @@ export default function App() {
               }`}
             >
               <FileText size={16} /> Laporan Desain
+            </button>
+            <button
+              onClick={() => setActiveTab("staff_studio")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "staff_studio"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
+              <Briefcase size={16} /> Staff Studio
+            </button>
+            <button
+              onClick={() => setActiveTab("interns")}
+              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                activeTab === "interns"
+                  ? "bg-white text-neutral-900 font-semibold"
+                  : "hover:bg-neutral-800 text-neutral-400"
+              }`}
+            >
+              <UserCheck size={16} /> Staff Magang
             </button>
             <button
               onClick={() => setActiveTab("admin")}
@@ -2288,6 +2310,16 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {activeTab === "staff_studio" && (
+          <StaffStudioManager
+            isPrincipal={isPrincipal}
+            currentUser={currentUser}
+            staffList={staffList}
+            projectsList={projectsList}
+          />
+        )}
+
         {activeTab === "interns" && (
           <InternshipManager
             isPrincipal={isPrincipal}
