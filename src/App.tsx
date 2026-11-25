@@ -23,6 +23,9 @@ import {
   Globe,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  GripVertical,
   ArrowUpRight,
   X,
 } from "lucide-react";
@@ -94,6 +97,8 @@ export default function App() {
   const [cmsGallery, setCmsGallery] = useState("");
   const [cmsSubmitting, setCmsSubmitting] = useState(false);
   const [editingCmsId, setEditingCmsId] = useState<string | null>(null);
+  const [draggedCmsIndex, setDraggedCmsIndex] = useState<number | null>(null);
+  const [cmsReordering, setCmsReordering] = useState(false);
 
   const studioLogoUrl =
     "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
@@ -161,12 +166,13 @@ export default function App() {
     })),
   ];
 
+  // Durasi slide diperpanjang menjadi 8.5 detik agar detail foto bisa dilihat lebih lama
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
-    }, 4500);
+    }, 8500);
     return () => clearInterval(timer);
-  }, [heroSlides.length]);
+  }, [heroSlides.length, currentSlide]);
 
   const nextSlide = () =>
     setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
@@ -322,7 +328,7 @@ export default function App() {
   ];
 
   // ============================================================================
-  // FUNGSI MEMUAT DATA WEB PUBLIK DARI FIREBASE (GLOBAL)
+  // FUNGSI MEMUAT DATA WEB PUBLIK DARI FIREBASE (TERURUT SESUAI SUSUNAN)
   // ============================================================================
   useEffect(() => {
     fetchPublicPortfolio();
@@ -334,6 +340,11 @@ export default function App() {
       const list: any[] = [];
       querySnapshot.forEach((doc) => {
         list.push({ id: doc.id, ...doc.data() });
+      });
+      list.sort((a, b) => {
+        const orderA = typeof a.order === "number" ? a.order : 9999;
+        const orderB = typeof b.order === "number" ? b.order : 9999;
+        return orderA - orderB;
       });
       setPublicPortfolio(list);
     } catch (error) {
@@ -579,7 +590,7 @@ export default function App() {
   };
 
   // ============================================================================
-  // FUNGSI CMS WEB PUBLIK (TAMBAH, EDIT, IMPOR DEFAULT & HAPUS KARYA)
+  // FUNGSI CMS WEB PUBLIK (TAMBAH, EDIT, GESER SUSUNAN, IMPOR & HAPUS KARYA)
   // ============================================================================
   const handleAddPublicProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -590,7 +601,7 @@ export default function App() {
     try {
       setCmsSubmitting(true);
       const galleryArray = cmsGallery
-        .split(",")
+        .split(/[\n,]+/)
         .map((url) => url.trim())
         .filter((url) => url !== "");
 
@@ -618,6 +629,7 @@ export default function App() {
       } else {
         await addDoc(collection(db, "public_portfolio"), {
           ...payload,
+          order: publicPortfolio.length,
           createdAt: serverTimestamp(),
         });
         alert("Karya baru berhasil dipublikasikan ke Web Publik!");
@@ -655,6 +667,39 @@ export default function App() {
     setCmsGallery("");
   };
 
+  const handleReorderPublicPortfolio = async (
+    fromIndex: number,
+    toIndex: number
+  ) => {
+    if (
+      toIndex < 0 ||
+      toIndex >= publicPortfolio.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+
+    const updatedList = [...publicPortfolio];
+    const [movedItem] = updatedList.splice(fromIndex, 1);
+    updatedList.splice(toIndex, 0, movedItem);
+
+    setPublicPortfolio(updatedList);
+
+    try {
+      setCmsReordering(true);
+      await Promise.all(
+        updatedList.map((item, idx) =>
+          updateDoc(doc(db, "public_portfolio", item.id), { order: idx })
+        )
+      );
+    } catch (error) {
+      console.error("Gagal menyimpan susunan portofolio:", error);
+      fetchPublicPortfolio();
+    } finally {
+      setCmsReordering(false);
+    }
+  };
+
   const handleImportDefaultPortfolio = async () => {
     if (
       !window.confirm(
@@ -664,7 +709,8 @@ export default function App() {
       return;
     try {
       setCmsSubmitting(true);
-      for (const proj of allPortfolioProjects) {
+      for (let i = 0; i < allPortfolioProjects.length; i++) {
+        const proj = allPortfolioProjects[i];
         await addDoc(collection(db, "public_portfolio"), {
           name: proj.name,
           category: proj.category,
@@ -674,6 +720,7 @@ export default function App() {
           desc: proj.desc,
           cover: proj.cover,
           gallery: proj.gallery,
+          order: i,
           createdAt: serverTimestamp(),
         });
       }
@@ -843,7 +890,7 @@ export default function App() {
                 {heroSlides.map((slide, idx) => (
                   <div
                     key={idx}
-                    className={`absolute inset-0 transition-opacity duration-1000 ease-out ${
+                    className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
                       idx === currentSlide
                         ? "opacity-100 z-10"
                         : "opacity-0 z-0 pointer-events-none"
@@ -1121,7 +1168,8 @@ export default function App() {
                       <div className="pt-5 space-y-2">
                         <div className="flex justify-between items-center text-[10px] uppercase tracking-[0.2em] text-neutral-400">
                           <span>
-                            0{index + 1} / {proj.categoryLabel}
+                            {index + 1 < 10 ? `0${index + 1}` : index + 1} /{" "}
+                            {proj.categoryLabel}
                           </span>
                           <span>
                             {proj.location} — {proj.year}
@@ -1769,10 +1817,23 @@ export default function App() {
             </div>
 
             <div className="bg-white border border-neutral-200 p-6">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
-                <h3 className="text-base font-semibold text-neutral-900">
-                  Daftar Karya yang Tampil di Web Publik Saat Ini
-                </h3>
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-2">
+                <div>
+                  <h3 className="text-base font-semibold text-neutral-900">
+                    Daftar & Susunan Karya di Web Publik
+                  </h3>
+                  {publicPortfolio.length > 0 && (
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Geser kartu (drag & drop) atau gunakan tombol panah ↑ / ↓
+                      untuk mengatur urutan. Urutan #1 & #2 tampil di Beranda.
+                      {cmsReordering && (
+                        <span className="ml-2 text-emerald-700 font-medium">
+                          Menyimpan susunan...
+                        </span>
+                      )}
+                    </p>
+                  )}
+                </div>
                 {publicPortfolio.length === 0 && (
                   <button
                     onClick={handleImportDefaultPortfolio}
@@ -1784,37 +1845,63 @@ export default function App() {
                 )}
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3 mt-4">
                 {publicPortfolio.length === 0 ? (
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
                     Database portofolio masih kosong (Web Publik sedang
                     menampilkan karya bawaan). <br />
                     Klik tombol <strong>Impor Karya Default ke Database</strong>{" "}
-                    di atas jika ingin mengedit atau menghapus karya bawaan.
+                    di atas jika ingin mengedit, menghapus, atau menggeser
+                    susunan karya bawaan.
                   </div>
                 ) : (
-                  publicPortfolio.map((proj) => (
+                  publicPortfolio.map((proj, index) => (
                     <div
                       key={proj.id}
-                      className={`flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 p-4 border transition-colors ${
-                        editingCmsId === proj.id
+                      draggable
+                      onDragStart={() => setDraggedCmsIndex(index)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (draggedCmsIndex !== null) {
+                          handleReorderPublicPortfolio(draggedCmsIndex, index);
+                          setDraggedCmsIndex(null);
+                        }
+                      }}
+                      onDragEnd={() => setDraggedCmsIndex(null)}
+                      className={`flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 p-4 border transition-all cursor-move ${
+                        draggedCmsIndex === index
+                          ? "opacity-50 border-dashed border-neutral-900 bg-neutral-100"
+                          : editingCmsId === proj.id
                           ? "border-neutral-900 bg-neutral-100"
                           : "border-neutral-200 bg-neutral-50 hover:bg-neutral-100"
                       }`}
                     >
-                      <div className="flex gap-4 items-center">
+                      <div className="flex gap-3 items-center">
+                        <div className="flex items-center gap-1.5 text-neutral-400 shrink-0">
+                          <GripVertical size={16} />
+                          <span className="text-xs font-mono font-semibold text-neutral-700 w-5">
+                            #{index + 1}
+                          </span>
+                        </div>
                         <div className="w-20 h-14 bg-neutral-200 overflow-hidden shrink-0">
                           <img
                             src={proj.cover}
                             alt=""
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover pointer-events-none"
                           />
                         </div>
                         <div>
-                          <h4 className="font-medium text-sm text-neutral-900">
-                            {proj.name}
-                          </h4>
-                          <p className="text-[10px] uppercase tracking-wider text-neutral-500">
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-medium text-sm text-neutral-900">
+                              {proj.name}
+                            </h4>
+                            {index < 2 && (
+                              <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 bg-neutral-900 text-white">
+                                Featured
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] uppercase tracking-wider text-neutral-500 mt-0.5">
                             {proj.categoryLabel} • {proj.location} • {proj.year}{" "}
                             •{" "}
                             {Array.isArray(proj.gallery)
@@ -1824,14 +1911,41 @@ export default function App() {
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                         <button
+                          type="button"
+                          onClick={() =>
+                            handleReorderPublicPortfolio(index, index - 1)
+                          }
+                          disabled={index === 0 || cmsReordering}
+                          title="Geser ke Atas"
+                          className="text-neutral-700 hover:bg-neutral-200 border border-neutral-300 bg-white p-1.5 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        >
+                          <ChevronUp size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleReorderPublicPortfolio(index, index + 1)
+                          }
+                          disabled={
+                            index === publicPortfolio.length - 1 ||
+                            cmsReordering
+                          }
+                          title="Geser ke Bawah"
+                          className="text-neutral-700 hover:bg-neutral-200 border border-neutral-300 bg-white p-1.5 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        >
+                          <ChevronDown size={14} />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleEditPublicProject(proj)}
-                          className="text-neutral-900 hover:bg-neutral-200 border border-neutral-300 bg-white px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer"
+                          className="text-neutral-900 hover:bg-neutral-200 border border-neutral-300 bg-white px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer ml-1"
                         >
                           Edit
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleDeletePublicProject(proj.id)}
                           className="text-rose-600 hover:bg-rose-50 border border-rose-200 bg-white px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer"
                         >
