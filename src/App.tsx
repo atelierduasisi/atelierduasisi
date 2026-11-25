@@ -93,6 +93,7 @@ export default function App() {
   const [cmsCover, setCmsCover] = useState("");
   const [cmsGallery, setCmsGallery] = useState("");
   const [cmsSubmitting, setCmsSubmitting] = useState(false);
+  const [editingCmsId, setEditingCmsId] = useState<string | null>(null);
 
   const studioLogoUrl =
     "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
@@ -133,7 +134,7 @@ export default function App() {
     "https://lh3.googleusercontent.com/d/1cD9kfEVp7C2UGlM8i1PEVv7uBC7wxb07",
   ];
 
-  // Gabungan Slide Utama untuk Beranda (13 Slide Foto Asli)
+  // Gabungan Slide Utama untuk Beranda
   const heroSlides = [
     ...aksenPhotos.map((img, i) => ({
       title: "Aksén Coffee — Private Slow Bar",
@@ -350,9 +351,10 @@ export default function App() {
         const d = new Date();
         const m = d.getMonth() + 1;
         const day = d.getDate();
-        // Logika sederhana untuk menambah "0" jika angka di bawah 10 tanpa pakai padStart
-        const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${day < 10 ? "0" + day : day}`;
-        
+        const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${
+          day < 10 ? "0" + day : day
+        }`;
+
         const email = currentUser.email;
         const q = query(collection(db, "attendance"));
         const querySnapshot = await getDocs(q);
@@ -577,7 +579,7 @@ export default function App() {
   };
 
   // ============================================================================
-  // FUNGSI CMS WEB PUBLIK (TAMBAH & HAPUS KARYA)
+  // FUNGSI CMS WEB PUBLIK (TAMBAH, EDIT, IMPOR DEFAULT & HAPUS KARYA)
   // ============================================================================
   const handleAddPublicProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -592,7 +594,7 @@ export default function App() {
         .map((url) => url.trim())
         .filter((url) => url !== "");
 
-      await addDoc(collection(db, "public_portfolio"), {
+      const payload = {
         name: cmsTitle,
         category: cmsCategory,
         categoryLabel:
@@ -608,18 +610,77 @@ export default function App() {
         desc: cmsDesc,
         cover: cmsCover,
         gallery: galleryArray.length > 0 ? galleryArray : [cmsCover],
-        createdAt: serverTimestamp(),
-      });
-      alert("Karya berhasil dipublikasikan ke Web Publik!");
-      setCmsTitle("");
-      setCmsLocation("");
-      setCmsYear(new Date().getFullYear().toString());
-      setCmsDesc("");
-      setCmsCover("");
-      setCmsGallery("");
+      };
+
+      if (editingCmsId) {
+        await updateDoc(doc(db, "public_portfolio", editingCmsId), payload);
+        alert("Perubahan karya berhasil disimpan!");
+      } else {
+        await addDoc(collection(db, "public_portfolio"), {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+        alert("Karya baru berhasil dipublikasikan ke Web Publik!");
+      }
+
+      handleCancelEditCms();
       fetchPublicPortfolio();
     } catch (error) {
-      console.error("Gagal menambah karya publik:", error);
+      console.error("Gagal menyimpan karya publik:", error);
+    } finally {
+      setCmsSubmitting(false);
+    }
+  };
+
+  const handleEditPublicProject = (proj: any) => {
+    setEditingCmsId(proj.id);
+    setCmsTitle(proj.name || "");
+    setCmsCategory(proj.category || "commercial");
+    setCmsLocation(proj.location || "");
+    setCmsYear(proj.year || new Date().getFullYear().toString());
+    setCmsDesc(proj.desc || "");
+    setCmsCover(proj.cover || "");
+    setCmsGallery(Array.isArray(proj.gallery) ? proj.gallery.join(", ") : "");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleCancelEditCms = () => {
+    setEditingCmsId(null);
+    setCmsTitle("");
+    setCmsCategory("commercial");
+    setCmsLocation("");
+    setCmsYear(new Date().getFullYear().toString());
+    setCmsDesc("");
+    setCmsCover("");
+    setCmsGallery("");
+  };
+
+  const handleImportDefaultPortfolio = async () => {
+    if (
+      !window.confirm(
+        "Impor semua karya default ke database agar bisa diedit/dihapus?"
+      )
+    )
+      return;
+    try {
+      setCmsSubmitting(true);
+      for (const proj of allPortfolioProjects) {
+        await addDoc(collection(db, "public_portfolio"), {
+          name: proj.name,
+          category: proj.category,
+          categoryLabel: proj.categoryLabel,
+          location: proj.location,
+          year: proj.year,
+          desc: proj.desc,
+          cover: proj.cover,
+          gallery: proj.gallery,
+          createdAt: serverTimestamp(),
+        });
+      }
+      alert("Karya default berhasil diimpor! Sekarang semuanya bisa diedit.");
+      fetchPublicPortfolio();
+    } catch (error) {
+      console.error("Gagal impor karya default:", error);
     } finally {
       setCmsSubmitting(false);
     }
@@ -630,6 +691,9 @@ export default function App() {
       return;
     try {
       await deleteDoc(doc(db, "public_portfolio", id));
+      if (editingCmsId === id) {
+        handleCancelEditCms();
+      }
       alert("Karya berhasil dihapus dari Web Publik!");
       fetchPublicPortfolio();
     } catch (error) {
@@ -643,12 +707,14 @@ export default function App() {
   const handleClockIn = async () => {
     try {
       setLoading(true);
-      
+
       const d = new Date();
       const m = d.getMonth() + 1;
       const day = d.getDate();
-      const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${day < 10 ? "0" + day : day}`;
-      
+      const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${
+        day < 10 ? "0" + day : day
+      }`;
+
       const docRef = await addDoc(collection(db, "attendance"), {
         name: isPrincipal
           ? "Ar. M. Iswandi, ST., IAI. (Principal)"
@@ -1279,7 +1345,6 @@ export default function App() {
   // ============================================================================
   return (
     <div className="flex flex-col md:flex-row h-screen bg-neutral-50 font-sans text-neutral-900 overflow-hidden">
-      
       {/* NAVIGASI MOBILE (Di Tampilan HP) */}
       <div className="flex md:hidden overflow-x-auto gap-2 p-3 bg-white border-b border-neutral-200 text-xs uppercase tracking-wider shrink-0 w-full shadow-sm z-50">
         <button
@@ -1559,9 +1624,24 @@ export default function App() {
         {activeTab === "cms" && isPrincipal && (
           <div className="space-y-8">
             <div className="bg-white p-6 border border-neutral-200">
-              <h3 className="text-base font-semibold text-neutral-900 mb-4 flex items-center gap-2">
-                <Globe size={18} /> Publikasikan Karya Baru ke Website
-              </h3>
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-base font-semibold text-neutral-900 flex items-center gap-2">
+                  <Globe size={18} />{" "}
+                  {editingCmsId
+                    ? "Edit Karya Portofolio"
+                    : "Publikasikan Karya Baru ke Website"}
+                </h3>
+                {editingCmsId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditCms}
+                    className="text-xs text-neutral-500 hover:text-neutral-900 underline cursor-pointer"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+
               <form onSubmit={handleAddPublicProject} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -1634,16 +1714,16 @@ export default function App() {
                 </div>
                 <div>
                   <label className="block text-xs text-neutral-600 mb-1">
-                    Link Foto Galeri Lengkap (Pisahkan dengan tanda koma jika
-                    fotonya banyak)
+                    Link Foto Galeri Lengkap (Pisahkan dengan tanda koma —
+                    tambah atau hapus link foto di sini)
                   </label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={3}
                     value={cmsGallery}
                     onChange={(e) => setCmsGallery(e.target.value)}
                     placeholder="https://foto1, https://foto2, https://foto3"
                     className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
-                  />
+                  ></textarea>
                 </div>
                 <div>
                   <label className="block text-xs text-neutral-600 mb-1">
@@ -1658,35 +1738,69 @@ export default function App() {
                     className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
                   ></textarea>
                 </div>
-                <button
-                  type="submit"
-                  disabled={cmsSubmitting}
-                  className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <PlusCircle size={15} />{" "}
-                  {cmsSubmitting
-                    ? "Mengunggah..."
-                    : "Publikasikan Karya ke Web"}
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={cmsSubmitting}
+                    className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {editingCmsId ? (
+                      <Save size={15} />
+                    ) : (
+                      <PlusCircle size={15} />
+                    )}
+                    {cmsSubmitting
+                      ? "Menyimpan..."
+                      : editingCmsId
+                      ? "Simpan Perubahan"
+                      : "Publikasikan Karya ke Web"}
+                  </button>
+                  {editingCmsId && (
+                    <button
+                      type="button"
+                      onClick={handleCancelEditCms}
+                      className="border border-neutral-300 hover:bg-neutral-100 text-neutral-700 px-4 py-2.5 text-xs uppercase tracking-wider font-medium cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  )}
+                </div>
               </form>
             </div>
 
             <div className="bg-white border border-neutral-200 p-6">
-              <h3 className="text-base font-semibold text-neutral-900 mb-4">
-                Daftar Karya yang Tampil di Web Publik Saat Ini
-              </h3>
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+                <h3 className="text-base font-semibold text-neutral-900">
+                  Daftar Karya yang Tampil di Web Publik Saat Ini
+                </h3>
+                {publicPortfolio.length === 0 && (
+                  <button
+                    onClick={handleImportDefaultPortfolio}
+                    disabled={cmsSubmitting}
+                    className="bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium cursor-pointer disabled:opacity-50"
+                  >
+                    Impor Karya Default ke Database
+                  </button>
+                )}
+              </div>
+
               <div className="space-y-4">
                 {publicPortfolio.length === 0 ? (
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
-                    Kamu belum mengunggah karya satupun ke database. <br />
-                    Web Publik saat ini secara otomatis sedang menampilkan karya
-                    *default/bawaan* sistem.
+                    Database portofolio masih kosong (Web Publik sedang
+                    menampilkan karya bawaan). <br />
+                    Klik tombol <strong>Impor Karya Default ke Database</strong>{" "}
+                    di atas jika ingin mengedit atau menghapus karya bawaan.
                   </div>
                 ) : (
                   publicPortfolio.map((proj) => (
                     <div
                       key={proj.id}
-                      className="flex justify-between items-center p-4 border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 transition-colors"
+                      className={`flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 p-4 border transition-colors ${
+                        editingCmsId === proj.id
+                          ? "border-neutral-900 bg-neutral-100"
+                          : "border-neutral-200 bg-neutral-50 hover:bg-neutral-100"
+                      }`}
                     >
                       <div className="flex gap-4 items-center">
                         <div className="w-20 h-14 bg-neutral-200 overflow-hidden shrink-0">
@@ -1701,16 +1815,29 @@ export default function App() {
                             {proj.name}
                           </h4>
                           <p className="text-[10px] uppercase tracking-wider text-neutral-500">
-                            {proj.categoryLabel} • {proj.location} • {proj.year}
+                            {proj.categoryLabel} • {proj.location} • {proj.year}{" "}
+                            •{" "}
+                            {Array.isArray(proj.gallery)
+                              ? proj.gallery.length
+                              : 1}{" "}
+                            Foto
                           </p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => handleDeletePublicProject(proj.id)}
-                        className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer"
-                      >
-                        Hapus Karya
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() => handleEditPublicProject(proj)}
+                          className="text-neutral-900 hover:bg-neutral-200 border border-neutral-300 bg-white px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeletePublicProject(proj.id)}
+                          className="text-rose-600 hover:bg-rose-50 border border-rose-200 bg-white px-3 py-1.5 text-[10px] uppercase tracking-wider font-medium transition-all cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </div>
                     </div>
                   ))
                 )}
