@@ -29,6 +29,7 @@ import {
   GripVertical,
   ArrowUpRight,
   MessageSquare,
+  PenTool,
   Trash2,
   Link2,
   X,
@@ -36,6 +37,7 @@ import {
 import { db } from "./firebase";
 import InternshipManager from "./InternshipManager";
 import StaffStudioManager from "./StaffStudioManager";
+import ProjectWhiteboard from "./ProjectWhiteboard";
 import {
   getAuth,
   signInWithEmailAndPassword,
@@ -109,9 +111,12 @@ export default function App() {
   const [cmsReordering, setCmsReordering] = useState(false);
 
   // ==========================================
-  // STATE UNTUK ASISTENSI / CHAT PER PROYEK
+  // STATE UNTUK ASISTENSI & WHITEBOARD PER PROYEK
   // ==========================================
   const [assistanceProjectId, setAssistanceProjectId] = useState<string | null>(
+    null
+  );
+  const [whiteboardProjectId, setWhiteboardProjectId] = useState<string | null>(
     null
   );
   const [assistanceCounts, setAssistanceCounts] = useState<{
@@ -904,9 +909,13 @@ export default function App() {
     }
   };
 
-  // Proyek aktif untuk modal Asistensi
+  // Proyek aktif untuk modal Asistensi & Whiteboard
   const activeAssistanceProject = assistanceProjectId
     ? projectsList.find((p) => p.id === assistanceProjectId) || null
+    : null;
+
+  const activeWhiteboardProject = whiteboardProjectId
+    ? projectsList.find((p) => p.id === whiteboardProjectId) || null
     : null;
 
   // ============================================================================
@@ -1999,10 +2008,11 @@ export default function App() {
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
                     Database portofolio masih kosong (Web Publik sedang
                     menampilkan karya bawaan). <br />
-                    Klik tombol{" "}
-                    <strong>Impor Karya Default ke Database</strong> di atas
-                    jika ingin mengedit, menghapus, atau menggeser susunan karya
-                    bawaan.
+                    Klik tombol <strong>
+                      Impor Karya Default ke Database
+                    </strong>{" "}
+                    di atas jika ingin mengedit, menghapus, atau menggeser
+                    susunan karya bawaan.
                   </div>
                 ) : (
                   publicPortfolio.map((proj, index) => (
@@ -2115,11 +2125,11 @@ export default function App() {
             <div className="bg-white border border-neutral-200 p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
               <div>
                 <h3 className="text-base font-semibold text-neutral-900">
-                  Ruang Proyek & Asistensi Studio
+                  Ruang Proyek, Asistensi & Whiteboard
                 </h3>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Pantau progres, tahapan desain, dan buka kolom Asistensi &
-                  Chat pada masing-masing proyek.
+                  Pantau progres, tahapan desain, buka kolom Asistensi & Chat,
+                  atau Whiteboard kolaboratif pada masing-masing proyek.
                 </p>
               </div>
               <span className="text-[11px] uppercase tracking-wider px-3 py-1 bg-neutral-100 border border-neutral-200 text-neutral-700">
@@ -2183,19 +2193,28 @@ export default function App() {
                       </div>
 
                       <div className="pt-4 border-t border-neutral-200 flex flex-wrap justify-between items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setAssistanceProjectId(project.id)}
-                          className="inline-flex items-center gap-2 bg-neutral-900 hover:bg-neutral-800 text-white px-3.5 py-2 text-[11px] uppercase tracking-wider font-medium transition-all cursor-pointer"
-                        >
-                          <MessageSquare size={14} />
-                          Asistensi & Chat
-                          {msgCount > 0 && (
-                            <span className="bg-white text-neutral-900 text-[10px] font-bold px-1.5 py-0.5 rounded-sm">
-                              {msgCount}
-                            </span>
-                          )}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setAssistanceProjectId(project.id)}
+                            className="inline-flex items-center gap-2 bg-neutral-900 hover:bg-neutral-800 text-white px-3.5 py-2 text-[11px] uppercase tracking-wider font-medium transition-all cursor-pointer"
+                          >
+                            <MessageSquare size={14} />
+                            Asistensi & Chat
+                            {msgCount > 0 && (
+                              <span className="bg-white text-neutral-900 text-[10px] font-bold px-1.5 py-0.5 rounded-sm">
+                                {msgCount}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setWhiteboardProjectId(project.id)}
+                            className="inline-flex items-center gap-1.5 border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-900 px-3 py-2 text-[11px] uppercase tracking-wider font-medium transition-all cursor-pointer"
+                          >
+                            <PenTool size={14} /> Whiteboard
+                          </button>
+                        </div>
                         <a
                           href={project.driveLink}
                           target="_blank"
@@ -2476,6 +2495,17 @@ export default function App() {
           onUpdateProject={handleUpdateProject}
         />
       )}
+
+      {/* MODAL WHITEBOARD KOLABORATIF PER PROYEK */}
+      {activeWhiteboardProject && (
+        <ProjectWhiteboard
+          project={activeWhiteboardProject}
+          currentUser={currentUser}
+          senderName={reportName || currentUser?.email || "Anggota Studio"}
+          isPrincipal={isPrincipal}
+          onClose={() => setWhiteboardProjectId(null)}
+        />
+      )}
     </div>
   );
 }
@@ -2496,7 +2526,11 @@ function ProjectAssistanceModal({
   senderName: string;
   isPrincipal: boolean;
   onClose: () => void;
-  onUpdateProject: (id: string, progress: number, status: string) => Promise<void>;
+  onUpdateProject: (
+    id: string,
+    progress: number,
+    status: string
+  ) => Promise<void>;
 }) {
   const [messages, setMessages] = useState<any[]>([]);
   const [loadingChat, setLoadingChat] = useState(true);
@@ -2613,8 +2647,7 @@ function ProjectAssistanceModal({
       return "bg-emerald-100 text-emerald-800 border-emerald-200";
     if (tag === "DED / Gambar Kerja")
       return "bg-amber-100 text-amber-800 border-amber-200";
-    if (tag === "3D Visual")
-      return "bg-sky-100 text-sky-800 border-sky-200";
+    if (tag === "3D Visual") return "bg-sky-100 text-sky-800 border-sky-200";
     return "bg-neutral-200 text-neutral-800 border-neutral-300";
   };
 
