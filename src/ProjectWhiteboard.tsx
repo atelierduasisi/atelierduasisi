@@ -6,12 +6,18 @@ import {
   Eraser,
   StickyNote,
   Image as ImageIcon,
+  Upload,
   Type,
   Square,
   ZoomIn,
   ZoomOut,
   Maximize2,
   Trash2,
+  Grid,
+  LayoutGrid,
+  Printer,
+  Eye,
+  EyeOff,
   X,
   Plus,
 } from "lucide-react";
@@ -37,6 +43,8 @@ interface ProjectWhiteboardProps {
 }
 
 type ToolType = "select" | "pan" | "pen" | "eraser";
+type PaperSizeId = "a4" | "a3" | "f4" | "slide";
+type PaperOrientation = "landscape" | "portrait";
 
 interface Point {
   x: number;
@@ -60,6 +68,32 @@ interface BoardItem {
   authorEmail?: string;
   createdAtMs?: number;
 }
+
+const GRID_SIZE = 24;
+
+const STUDIO_LOGO_URL =
+  "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
+
+const PAPER_SIZES: {
+  [key in PaperSizeId]: {
+    label: string;
+    shortMm: number;
+    longMm: number;
+    shortPx: number;
+    longPx: number;
+  };
+} = {
+  a4: { label: "A4", shortMm: 210, longMm: 297, shortPx: 794, longPx: 1123 },
+  a3: { label: "A3", shortMm: 297, longMm: 420, shortPx: 1123, longPx: 1587 },
+  f4: { label: "F4", shortMm: 216, longMm: 330, shortPx: 816, longPx: 1247 },
+  slide: {
+    label: "16:9 Slide",
+    shortMm: 190.5,
+    longMm: 338.7,
+    shortPx: 720,
+    longPx: 1280,
+  },
+};
 
 const STICKY_COLORS = [
   { id: "yellow", bg: "#fef08a", border: "#eab308", label: "Catatan" },
@@ -104,6 +138,91 @@ function pointsToSvgPath(points: Point[]): string {
   return d;
 }
 
+function escapeHtml(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// Kompres gambar dari PC / Clipboard agar aman disimpan langsung di Firestore (< 500 KB)
+function compressImageBlob(
+  blob: Blob
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file gambar"));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error("Format gambar tidak didukung"));
+      img.onload = () => {
+        let targetW = img.naturalWidth || 800;
+        let targetH = img.naturalHeight || 600;
+        const maxSide = 1200;
+
+        if (targetW > maxSide || targetH > maxSide) {
+          if (targetW >= targetH) {
+            targetH = Math.round((targetH * maxSide) / targetW);
+            targetW = maxSide;
+          } else {
+            targetW = Math.round((targetW * maxSide) / targetH);
+            targetH = maxSide;
+          }
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas tidak tersedia"));
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        let quality = 0.8;
+        let dataUrl = canvas.toDataURL("image/jpeg", quality);
+
+        // Turunkan kualitas bertahap jika ukuran masih melebihi batas aman Firestore
+        while (dataUrl.length > 480000 && quality > 0.35) {
+          quality -= 0.15;
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        }
+
+        // Jika masih terlalu besar, perkecil resolusi
+        if (dataUrl.length > 520000) {
+          const smallCanvas = document.createElement("canvas");
+          smallCanvas.width = Math.round(targetW * 0.7);
+          smallCanvas.height = Math.round(targetH * 0.7);
+          const sCtx = smallCanvas.getContext("2d");
+          if (sCtx) {
+            sCtx.fillStyle = "#ffffff";
+            sCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
+            sCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+            dataUrl = smallCanvas.toDataURL("image/jpeg", 0.65);
+          }
+        }
+
+        // Hitung ukuran kartu awal yang proporsional di papan
+        const cardMaxW = 360;
+        const ratio = targetH / targetW;
+        const cardW = Math.min(cardMaxW, Math.max(200, targetW));
+        const cardH = Math.min(
+          340,
+          Math.max(140, Math.round(cardW * ratio) + 28)
+        );
+
+        resolve({ dataUrl, width: cardW, height: cardH });
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
 export default function ProjectWhiteboard({
   project,
   currentUser,
@@ -112,27 +231,40 @@ export default function ProjectWhiteboard({
   onClose,
 }: ProjectWhiteboardProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [items, setItems] = useState<BoardItem[]>([]);
   const [loadingBoard, setLoadingBoard] = useState(true);
 
   // Navigasi Kanvas (Pan & Zoom)
-  const [pan, setPan] = useState<Point>({ x: 80, y: 80 });
-  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<Point>({ x: 80, y: 40 });
+  const [zoom, setZoom] = useState<number>(0.75);
   const [tool, setTool] = useState<ToolType>("select");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  // Pengaturan Grid & Area Cetak PDF
+  const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
+  const [paperSize, setPaperSize] = useState<PaperSizeId>("a3");
+  const [paperOrientation, setPaperOrientation] =
+    useState<PaperOrientation>("landscape");
+  const [showPrintArea, setShowPrintArea] = useState<boolean>(true);
+  const [includeStudioFooter, setIncludeStudioFooter] = useState<boolean>(true);
+
+  // Status Drag File & Toast Notifikasi
+  const [isDraggingExternal, setIsDraggingExternal] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Pengaturan Pen / Redline
   const [penColor, setPenColor] = useState("#dc2626");
   const [penWidth, setPenWidth] = useState(3);
   const [activeStroke, setActiveStroke] = useState<Point[] | null>(null);
 
-  // Modal Tambah Gambar
+  // Modal Tambah Gambar lewat URL
   const [showImageModal, setShowImageModal] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [imageCaptionInput, setImageCaptionInput] = useState("");
 
-  // State Interaksi Halus (Tanpa lag Firestore saat drag/resize)
+  // State Interaksi Halus
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef<{
     clientX: number;
@@ -160,6 +292,34 @@ export default function ProjectWhiteboard({
   const [localOverrides, setLocalOverrides] = useState<{
     [id: string]: Partial<BoardItem>;
   }>({});
+
+  // Ref terbaru untuk dipakai di event listener paste
+  const panZoomRef = useRef({ pan, zoom, snapToGrid });
+  useEffect(() => {
+    panZoomRef.current = { pan, zoom, snapToGrid };
+  }, [pan, zoom, snapToGrid]);
+
+  // Hitung dimensi kertas PDF saat ini (px & mm)
+  const spec = PAPER_SIZES[paperSize];
+  const paperW = paperOrientation === "landscape" ? spec.longPx : spec.shortPx;
+  const paperH = paperOrientation === "landscape" ? spec.shortPx : spec.longPx;
+  const paperWMm =
+    paperOrientation === "landscape" ? spec.longMm : spec.shortMm;
+  const paperHMm =
+    paperOrientation === "landscape" ? spec.shortMm : spec.longMm;
+  const footerHeightPx = includeStudioFooter ? 48 : 0;
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev));
+    }, 3000);
+  };
+
+  const snapVal = (val: number, enabled = snapToGrid): number => {
+    if (!enabled) return Math.round(val);
+    return Math.round(val / GRID_SIZE) * GRID_SIZE;
+  };
 
   // ============================================================================
   // SINKRONISASI REAL-TIME FIRESTORE
@@ -189,25 +349,563 @@ export default function ProjectWhiteboard({
     return () => unsub();
   }, [project.id]);
 
-  // Konversi koordinat layar ke koordinat kanvas
+  // Paskan area kertas PDF ke tengah layar saat pertama dibuka
+  const fitPrintAreaToScreen = () => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const availW = Math.max(300, rect.width - 130);
+    const availH = Math.max(240, rect.height - 90);
+    const fitZoom = Math.min(
+      1.1,
+      Math.max(0.3, Math.min(availW / paperW, availH / paperH))
+    );
+    const roundedZoom = Number(fitZoom.toFixed(2));
+    const centeredX = Math.round((rect.width - paperW * roundedZoom) / 2 + 24);
+    const centeredY = Math.round((rect.height - paperH * roundedZoom) / 2);
+    setZoom(roundedZoom);
+    setPan({ x: centeredX, y: centeredY });
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      fitPrintAreaToScreen();
+    }, 100);
+    return () => clearTimeout(t);
+  }, [paperSize, paperOrientation]);
+
   const screenToWorld = (clientX: number, clientY: number): Point => {
     const rect = viewportRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
+    const { pan: curPan, zoom: curZoom } = panZoomRef.current;
+    if (!rect) return { x: 48, y: 48 };
     return {
-      x: (clientX - rect.left - pan.x) / zoom,
-      y: (clientY - rect.top - pan.y) / zoom,
+      x: (clientX - rect.left - curPan.x) / curZoom,
+      y: (clientY - rect.top - curPan.y) / curZoom,
     };
   };
 
-  // Titik tengah layar saat ini untuk menempatkan item baru
   const getViewportCenterWorld = (): Point => {
     const rect = viewportRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 150, y: 150 };
-    const jitter = Math.floor(Math.random() * 40) - 20;
+    const {
+      pan: curPan,
+      zoom: curZoom,
+      snapToGrid: curSnap,
+    } = panZoomRef.current;
+    if (!rect) return { x: 96, y: 96 };
+    const jitter = Math.floor(Math.random() * 2) * GRID_SIZE;
     return {
-      x: (rect.width / 2 - pan.x) / zoom - 100 + jitter,
-      y: (rect.height / 2 - pan.y) / zoom - 80 + jitter,
+      x: snapVal((rect.width / 2 - curPan.x) / curZoom - 140 + jitter, curSnap),
+      y: snapVal(
+        (rect.height / 2 - curPan.y) / curZoom - 100 + jitter,
+        curSnap
+      ),
     };
+  };
+
+  // ============================================================================
+  // SIMPAN FOTO DARI FILE PC / CLIPBOARD / URL WEB KE FIRESTORE
+  // ============================================================================
+  const saveImageToBoard = async (
+    srcUrl: string,
+    title: string,
+    pos: Point,
+    width = 336,
+    height = 240
+  ) => {
+    const { snapToGrid: curSnap } = panZoomRef.current;
+    const docRef = await addDoc(collection(db, "project_whiteboards"), {
+      projectId: project.id,
+      type: "image",
+      x: snapVal(pos.x, curSnap),
+      y: snapVal(pos.y, curSnap),
+      width: snapVal(width, curSnap),
+      height: snapVal(height, curSnap),
+      content: srcUrl,
+      title: title || "Referensi",
+      authorName: senderName,
+      authorEmail: (currentUser?.email || "").toLowerCase(),
+      createdAtMs: Date.now(),
+      createdAt: serverTimestamp(),
+    });
+    setTool("select");
+    setSelectedId(docRef.id);
+  };
+
+  const handleImageFiles = async (files: File[], dropWorldPos?: Point) => {
+    const imageFiles = files.filter(
+      (f) => f.type && f.type.startsWith("image/")
+    );
+    if (imageFiles.length === 0) return;
+
+    showToast(`Memproses ${imageFiles.length} foto...`);
+
+    const basePos = dropWorldPos || getViewportCenterWorld();
+    let successCount = 0;
+
+    for (let i = 0; i < imageFiles.length; i++) {
+      const file = imageFiles[i];
+      try {
+        const compressed = await compressImageBlob(file);
+        const offsetX = (i % 3) * (compressed.width + 24);
+        const offsetY = Math.floor(i / 3) * (compressed.height + 24);
+        const cleanName = file.name
+          ? file.name.replace(/\.[^/.]+$/, "")
+          : "Foto Clipboard";
+
+        await saveImageToBoard(
+          compressed.dataUrl,
+          cleanName,
+          { x: basePos.x + offsetX, y: basePos.y + offsetY },
+          compressed.width,
+          compressed.height
+        );
+        successCount++;
+      } catch (err) {
+        console.error("Gagal mengunggah foto:", err);
+      }
+    }
+
+    if (successCount > 0) {
+      showToast(`${successCount} foto berhasil ditempel ke Whiteboard!`);
+    } else {
+      alert("Gagal memproses foto. Pastikan formatnya JPG, PNG, atau WEBP.");
+    }
+  };
+
+  // ============================================================================
+  // COPY-PASTE FOTO LANGSUNG (CTRL+V) DARI WEBSITE LAIN / SCREENSHOT / PC
+  // ============================================================================
+  useEffect(() => {
+    const handleGlobalPaste = async (e: ClipboardEvent) => {
+      const activeEl = document.activeElement;
+      const isTyping =
+        activeEl &&
+        (activeEl.tagName === "INPUT" ||
+          activeEl.tagName === "TEXTAREA" ||
+          (activeEl as HTMLElement).isContentEditable);
+
+      if (isTyping) return;
+
+      const clip = e.clipboardData;
+      if (!clip) return;
+
+      // 1. Cek apakah clipboard berisi file gambar langsung (Copy Image / Screenshot)
+      const pastedFiles: File[] = [];
+      if (clip.items) {
+        for (let i = 0; i < clip.items.length; i++) {
+          const item = clip.items[i];
+          if (item.type && item.type.startsWith("image/")) {
+            const f = item.getAsFile();
+            if (f) pastedFiles.push(f);
+          }
+        }
+      }
+
+      if (pastedFiles.length > 0) {
+        e.preventDefault();
+        await handleImageFiles(pastedFiles);
+        return;
+      }
+
+      // 2. Cek apakah clipboard berisi tag <img src="..."> dari website lain
+      const htmlData = clip.getData("text/html");
+      if (htmlData) {
+        const imgMatch = htmlData.match(/<img[^>]+src=["']([^"']+)["']/i);
+        if (imgMatch && imgMatch[1]) {
+          e.preventDefault();
+          const url = convertDriveLink(imgMatch[1]);
+          showToast("Menempel foto dari website...");
+          try {
+            await saveImageToBoard(
+              url,
+              "Referensi Web",
+              getViewportCenterWorld()
+            );
+            showToast("Foto dari website berhasil ditempel!");
+          } catch (err) {
+            console.error("Gagal menempel foto web:", err);
+          }
+          return;
+        }
+      }
+
+      // 3. Cek apakah clipboard berisi link URL gambar / Google Drive
+      const textData = (clip.getData("text/plain") || "").trim();
+      if (
+        textData &&
+        /^https?:\/\//i.test(textData) &&
+        (/\.(jpg|jpeg|png|webp|gif|bmp)(\?.*)?$/i.test(textData) ||
+          textData.includes("drive.google.com") ||
+          textData.includes("lh3.googleusercontent.com") ||
+          textData.includes("pinimg.com") ||
+          textData.includes("unsplash.com") ||
+          textData.includes("archdaily"))
+      ) {
+        e.preventDefault();
+        const url = convertDriveLink(textData);
+        try {
+          await saveImageToBoard(
+            url,
+            "Referensi Web",
+            getViewportCenterWorld()
+          );
+          showToast("Link foto berhasil ditempel!");
+        } catch (err) {
+          console.error("Gagal menempel link foto:", err);
+        }
+      }
+    };
+
+    window.addEventListener("paste", handleGlobalPaste);
+    return () => window.removeEventListener("paste", handleGlobalPaste);
+  }, [project.id, senderName, currentUser]);
+
+  // ============================================================================
+  // DRAG & DROP FOTO DARI GALERI PC ATAU TAB WEBSITE LAIN
+  // ============================================================================
+  const handleExternalDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    const types = Array.from(e.dataTransfer.types || []);
+    if (
+      types.indexOf("Files") !== -1 ||
+      types.indexOf("text/uri-list") !== -1 ||
+      types.indexOf("text/html") !== -1
+    ) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      if (!isDraggingExternal) setIsDraggingExternal(true);
+    }
+  };
+
+  const handleExternalDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.currentTarget === e.target) {
+      setIsDraggingExternal(false);
+    }
+  };
+
+  const handleExternalDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingExternal(false);
+
+    const dropPos = screenToWorld(e.clientX, e.clientY);
+
+    // 1. Jika user menarik file foto langsung dari folder PC
+    const droppedFiles = Array.from(e.dataTransfer.files || []).filter(
+      (f) => f.type && f.type.startsWith("image/")
+    );
+    if (droppedFiles.length > 0) {
+      await handleImageFiles(droppedFiles, dropPos);
+      return;
+    }
+
+    // 2. Jika user menarik foto langsung dari tab website lain
+    const htmlData = e.dataTransfer.getData("text/html");
+    if (htmlData) {
+      const imgMatch = htmlData.match(/<img[^>]+src=["']([^"']+)["']/i);
+      if (imgMatch && imgMatch[1]) {
+        const url = convertDriveLink(imgMatch[1]);
+        await saveImageToBoard(url, "Referensi Web", dropPos);
+        showToast("Foto dari website berhasil dipindahkan ke papan!");
+        return;
+      }
+    }
+
+    const uriData = (
+      e.dataTransfer.getData("text/uri-list") ||
+      e.dataTransfer.getData("text/plain") ||
+      ""
+    ).trim();
+    if (uriData && /^https?:\/\//i.test(uriData)) {
+      const url = convertDriveLink(uriData);
+      await saveImageToBoard(url, "Referensi Web", dropPos);
+      showToast("Foto dari link web berhasil ditempel!");
+    }
+  };
+
+  // ============================================================================
+  // AUTO-RAPIKAN SEMUA FOTO KE DALAM GRID RAPI DI AREA KERTAS PDF
+  // ============================================================================
+  const handleAutoArrangePhotosGrid = async () => {
+    const photos = items.filter((i) => i.type === "image");
+    if (photos.length === 0) {
+      showToast("Belum ada foto di papan untuk dirapikan.");
+      return;
+    }
+
+    const padX = 24;
+    const padY = 24;
+    const gap = 24;
+    const usableW = paperW - padX * 2;
+    const usableH = paperH - footerHeightPx - padY * 2;
+
+    // Tentukan jumlah kolom ideal berdasarkan jumlah foto & orientasi kertas
+    let cols = 2;
+    if (photos.length === 1) {
+      cols = 1;
+    } else if (paperOrientation === "landscape") {
+      cols = photos.length <= 2 ? 2 : photos.length <= 6 ? 3 : 4;
+    } else {
+      cols = photos.length <= 4 ? 2 : 3;
+    }
+
+    const rows = Math.ceil(photos.length / cols);
+    const cellW = Math.max(
+      168,
+      Math.floor((usableW - gap * (cols - 1)) / cols)
+    );
+    const maxCellH = Math.floor((usableH - gap * (rows - 1)) / rows);
+    const cellH = Math.max(144, Math.min(Math.round(cellW * 0.78), maxCellH));
+
+    showToast(`Merapikan ${photos.length} foto ke grid ${cols} kolom...`);
+
+    try {
+      await Promise.all(
+        photos.map((photo, idx) => {
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          const nextX = padX + col * (cellW + gap);
+          const nextY = padY + row * (cellH + gap);
+          return updateDoc(doc(db, "project_whiteboards", photo.id), {
+            x: snapVal(nextX),
+            y: snapVal(nextY),
+            width: snapVal(cellW),
+            height: snapVal(cellH),
+          });
+        })
+      );
+      showToast("Semua foto sudah rapi sejajar di dalam area PDF!");
+    } catch (err) {
+      console.error("Gagal merapikan grid foto:", err);
+    }
+  };
+
+  // ============================================================================
+  // EXPORT AREA GARIS PUTUS-PUTUS KE PDF (PRESISI SESUAI UKURAN KERTAS)
+  // ============================================================================
+  const handleExportPDF = () => {
+    const framesList = items.filter((i) => i.type === "frame");
+    const cardsList = items.filter(
+      (i) => i.type === "sticky" || i.type === "image" || i.type === "text"
+    );
+    const strokesList = items.filter((i) => i.type === "stroke");
+
+    const pctX = (x: number) => ((x / paperW) * 100).toFixed(4) + "%";
+    const pctY = (y: number) => ((y / paperH) * 100).toFixed(4) + "%";
+    const pctW = (w: number) => ((w / paperW) * 100).toFixed(4) + "%";
+    const pctH = (h: number) => ((h / paperH) * 100).toFixed(4) + "%";
+
+    const todayIndo = new Date().toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+
+    const framesHtml = framesList
+      .map((f) => {
+        const w = f.width || 520;
+        const h = f.height || 380;
+        return `
+        <div style="position:absolute;left:${pctX(f.x)};top:${pctY(
+          f.y
+        )};width:${pctW(w)};height:${pctH(
+          h
+        )};background:rgba(255,255,255,0.75);border:1.5px dashed #a3a3a3;box-sizing:border-box;overflow:hidden;">
+          <div style="padding:5px 10px;border-bottom:1px solid #e5e5e5;background:#fafafa;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#404040;">
+            ${escapeHtml(f.title || "Area Zona")}
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    const cardsHtml = cardsList
+      .map((c) => {
+        if (c.type === "image") {
+          const w = c.width || 336;
+          const h = c.height || 240;
+          return `
+          <div style="position:absolute;left:${pctX(c.x)};top:${pctY(
+            c.y
+          )};width:${pctW(w)};height:${pctH(
+            h
+          )};background:#ffffff;border:1px solid #d4d4d4;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
+            <div style="padding:4px 8px;background:#fafafa;border-bottom:1px solid #e5e5e5;font-size:10px;font-weight:600;color:#262626;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${escapeHtml(c.title || "Referensi")}
+            </div>
+            <div style="flex:1;background:#f5f5f5;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+              <img src="${escapeHtml(
+                c.content || ""
+              )}" style="width:100%;height:100%;object-fit:contain;display:block;" />
+            </div>
+          </div>`;
+        }
+
+        if (c.type === "sticky") {
+          const w = c.width || 220;
+          const h = c.height || 180;
+          const pal =
+            STICKY_COLORS.find((p) => p.id === c.color) || STICKY_COLORS[0];
+          return `
+          <div style="position:absolute;left:${pctX(c.x)};top:${pctY(
+            c.y
+          )};width:${pctW(w)};height:${pctH(h)};background:${
+            pal.bg
+          };border:1.5px solid ${
+            pal.border
+          };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
+            <div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;color:#404040;">
+              ${escapeHtml(c.authorName || "Tim")}
+            </div>
+            <div style="padding:7px 9px;font-size:11px;line-height:1.45;color:#171717;white-space:pre-wrap;word-break:break-word;">
+              ${escapeHtml(c.content || "")}
+            </div>
+          </div>`;
+        }
+
+        return `
+        <div style="position:absolute;left:${pctX(c.x)};top:${pctY(
+          c.y
+        )};padding:2px 6px;font-size:17px;font-weight:700;color:#171717;white-space:nowrap;">
+          ${escapeHtml(c.content || "")}
+        </div>`;
+      })
+      .join("");
+
+    const strokesHtml = strokesList
+      .map(
+        (s) =>
+          `<path d="${pointsToSvgPath(s.points || [])}" fill="none" stroke="${
+            s.color || "#dc2626"
+          }" stroke-width="${
+            s.strokeWidth || 3
+          }" stroke-linecap="round" stroke-linejoin="round" />`
+      )
+      .join("");
+
+    const footerHtml = includeStudioFooter
+      ? `
+      <div style="position:absolute;left:0;right:0;bottom:0;height:${pctH(
+        footerHeightPx
+      )};background:#ffffff;border-top:1.5px solid #171717;padding:0 18px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;z-index:40;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src="${STUDIO_LOGO_URL}" style="width:26px;height:26px;border-radius:50%;object-fit:cover;border:1px solid #d4d4d4;" />
+          <div>
+            <div style="font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">ATELIER DUASISI</div>
+            <div style="font-size:8px;letter-spacing:1.2px;text-transform:uppercase;color:#737373;">Architecture & Interior Design Studio</div>
+          </div>
+        </div>
+        <div style="text-align:center;">
+          <div style="font-size:12px;font-weight:700;color:#171717;">${escapeHtml(
+            project.name
+          )}</div>
+          <div style="font-size:9px;color:#525252;">${escapeHtml(
+            project.category || ""
+          )} • Tahap: ${escapeHtml(project.status || "-")} (${
+          project.progress || 0
+        }%)</div>
+        </div>
+        <div style="text-align:right;font-size:9px;color:#525252;">
+          <div><strong>${
+            spec.label
+          }</strong> (${paperOrientation.toUpperCase()})</div>
+          <div>${todayIndo}</div>
+        </div>
+      </div>`
+      : "";
+
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<title>Whiteboard_${escapeHtml(project.name)}_${spec.label}</title>
+<style>
+  @page {
+    size: ${paperWMm}mm ${paperHMm}mm;
+    margin: 0;
+  }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    background: #e5e5e5;
+    font-family: Arial, Helvetica, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .toolbar-no-print {
+    width: 100%;
+    background: #171717;
+    color: #ffffff;
+    padding: 10px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    gap: 12px;
+  }
+  .toolbar-no-print button {
+    background: #ffffff;
+    color: #171717;
+    border: none;
+    padding: 7px 14px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+  .sheet {
+    position: relative;
+    width: ${paperWMm}mm;
+    height: ${paperHMm}mm;
+    background: #ffffff;
+    overflow: hidden;
+    margin: 16px auto;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+  }
+  @media print {
+    body { background: #ffffff; }
+    .toolbar-no-print { display: none !important; }
+    .sheet { margin: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar-no-print">
+    <div>
+      <strong>Pratinjau PDF (${
+        spec.label
+      } ${paperOrientation.toUpperCase()} — ${paperWMm} × ${paperHMm} mm)</strong>
+      — Pilih tujuan <em>Simpan sebagai PDF / Save as PDF</em> dan aktifkan <em>Background graphics</em>.
+    </div>
+    <button onclick="window.print()">Cetak / Simpan PDF</button>
+  </div>
+  <div class="sheet">
+    ${framesHtml}
+    ${cardsHtml}
+    <svg viewBox="0 0 ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;">
+      ${strokesHtml}
+    </svg>
+    ${footerHtml}
+  </div>
+  <script>
+    window.addEventListener('load', function() {
+      setTimeout(function() { window.print(); }, 600);
+    });
+  </script>
+</body>
+</html>`;
+
+    const win = window.open("", "_blank");
+    if (!win) {
+      alert("Izinkan pop-up browser agar pratinjau Export PDF bisa terbuka.");
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
   };
 
   // ============================================================================
@@ -219,10 +917,10 @@ export default function ProjectWhiteboard({
       const docRef = await addDoc(collection(db, "project_whiteboards"), {
         projectId: project.id,
         type: "sticky",
-        x: Math.round(pos.x),
-        y: Math.round(pos.y),
-        width: 220,
-        height: 180,
+        x: snapVal(pos.x),
+        y: snapVal(pos.y),
+        width: 216,
+        height: 168,
         color: colorId,
         content: "",
         authorName: senderName,
@@ -243,10 +941,10 @@ export default function ProjectWhiteboard({
       const docRef = await addDoc(collection(db, "project_whiteboards"), {
         projectId: project.id,
         type: "text",
-        x: Math.round(pos.x),
-        y: Math.round(pos.y),
-        width: 260,
-        height: 60,
+        x: snapVal(pos.x),
+        y: snapVal(pos.y),
+        width: 264,
+        height: 48,
         content: "Judul / Catatan",
         authorName: senderName,
         authorEmail: (currentUser?.email || "").toLowerCase(),
@@ -266,10 +964,10 @@ export default function ProjectWhiteboard({
       const docRef = await addDoc(collection(db, "project_whiteboards"), {
         projectId: project.id,
         type: "frame",
-        x: Math.round(pos.x - 120),
-        y: Math.round(pos.y - 80),
-        width: 520,
-        height: 380,
+        x: snapVal(pos.x - 96),
+        y: snapVal(pos.y - 72),
+        width: 504,
+        height: 360,
         title: "Area Konsep / Moodboard",
         authorName: senderName,
         authorEmail: (currentUser?.email || "").toLowerCase(),
@@ -283,31 +981,21 @@ export default function ProjectWhiteboard({
     }
   };
 
-  const handleAddImage = async (e: React.FormEvent) => {
+  const handleAddImageByUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!imageUrlInput.trim()) return;
     const directUrl = convertDriveLink(imageUrlInput);
     const pos = getViewportCenterWorld();
     try {
-      const docRef = await addDoc(collection(db, "project_whiteboards"), {
-        projectId: project.id,
-        type: "image",
-        x: Math.round(pos.x - 40),
-        y: Math.round(pos.y - 40),
-        width: 340,
-        height: 250,
-        content: directUrl,
-        title: imageCaptionInput.trim() || "Referensi / Gambar",
-        authorName: senderName,
-        authorEmail: (currentUser?.email || "").toLowerCase(),
-        createdAtMs: Date.now(),
-        createdAt: serverTimestamp(),
-      });
+      await saveImageToBoard(
+        directUrl,
+        imageCaptionInput.trim() || "Referensi / Gambar",
+        pos
+      );
       setImageUrlInput("");
       setImageCaptionInput("");
       setShowImageModal(false);
-      setTool("select");
-      setSelectedId(docRef.id);
+      showToast("Foto berhasil ditambahkan!");
     } catch (error) {
       console.error("Gagal menambah gambar:", error);
     }
@@ -352,10 +1040,9 @@ export default function ProjectWhiteboard({
   };
 
   // ============================================================================
-  // EVENT POINTER KANVAS (PAN, PEN, DRAG, RESIZE)
+  // EVENT POINTER KANVAS (PAN, PEN, DRAG, RESIZE + SNAP GRID)
   // ============================================================================
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Klik tengah mouse atau mode Pan -> geser kanvas
     if (tool === "pan" || e.button === 1) {
       e.preventDefault();
       setIsPanning(true);
@@ -368,7 +1055,6 @@ export default function ProjectWhiteboard({
       return;
     }
 
-    // Mode Pen -> mulai coretan baru
     if (tool === "pen") {
       e.preventDefault();
       const pt = screenToWorld(e.clientX, e.clientY);
@@ -376,7 +1062,6 @@ export default function ProjectWhiteboard({
       return;
     }
 
-    // Mode Select di area kosong -> lepas pilihan & geser kanvas
     if (tool === "select") {
       setSelectedId(null);
       setIsPanning(true);
@@ -390,7 +1075,6 @@ export default function ProjectWhiteboard({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    // 1. Panning kanvas
     if (isPanning && panStartRef.current) {
       const dx = e.clientX - panStartRef.current.clientX;
       const dy = e.clientY - panStartRef.current.clientY;
@@ -401,7 +1085,6 @@ export default function ProjectWhiteboard({
       return;
     }
 
-    // 2. Menggambar freehand
     if (tool === "pen" && activeStroke) {
       const pt = screenToWorld(e.clientX, e.clientY);
       const last = activeStroke[activeStroke.length - 1];
@@ -412,7 +1095,6 @@ export default function ProjectWhiteboard({
       return;
     }
 
-    // 3. Menggeser item
     if (dragState) {
       const dx = (e.clientX - dragState.startClientX) / zoom;
       const dy = (e.clientY - dragState.startClientY) / zoom;
@@ -420,14 +1102,13 @@ export default function ProjectWhiteboard({
         ...prev,
         [dragState.id]: {
           ...prev[dragState.id],
-          x: Math.round(dragState.origX + dx),
-          y: Math.round(dragState.origY + dy),
+          x: snapVal(dragState.origX + dx),
+          y: snapVal(dragState.origY + dy),
         },
       }));
       return;
     }
 
-    // 4. Mengubah ukuran item
     if (resizeState) {
       const dx = (e.clientX - resizeState.startClientX) / zoom;
       const dy = (e.clientY - resizeState.startClientY) / zoom;
@@ -435,8 +1116,8 @@ export default function ProjectWhiteboard({
         ...prev,
         [resizeState.id]: {
           ...prev[resizeState.id],
-          width: Math.max(120, Math.round(resizeState.origW + dx)),
-          height: Math.max(80, Math.round(resizeState.origH + dy)),
+          width: Math.max(120, snapVal(resizeState.origW + dx)),
+          height: Math.max(96, snapVal(resizeState.origH + dy)),
         },
       }));
     }
@@ -515,7 +1196,6 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Zoom menggunakan scroll mouse
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (e.ctrlKey || Math.abs(e.deltaY) > 0) {
       const factor = e.deltaY < 0 ? 1.08 : 0.92;
@@ -525,12 +1205,6 @@ export default function ProjectWhiteboard({
     }
   };
 
-  const resetView = () => {
-    setPan({ x: 80, y: 80 });
-    setZoom(1);
-  };
-
-  // Pisahkan layer agar susunan rapi: Frame (bawah) -> Konten (tengah) -> Coretan (atas)
   const frames = items.filter((i) => i.type === "frame");
   const cards = items.filter(
     (i) => i.type === "sticky" || i.type === "image" || i.type === "text"
@@ -543,29 +1217,125 @@ export default function ProjectWhiteboard({
   const isDrawingOrPanningMode = tool === "pen" || tool === "pan";
 
   return (
-    <div className="fixed inset-0 z-50 bg-neutral-100 flex flex-col font-sans select-none">
-      {/* HEADER ATAS */}
-      <div className="bg-white border-b border-neutral-200 px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-3 z-30 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+    <div
+      className="fixed inset-0 z-50 bg-neutral-100 flex flex-col font-sans select-none"
+      onDragOver={handleExternalDragOver}
+      onDragLeave={handleExternalDragLeave}
+      onDrop={handleExternalDrop}
+    >
+      {/* INPUT FILE TERSEMBUNYI UNTUK UPLOAD FOTO DARI GALERI PC */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          if (files.length > 0) {
+            handleImageFiles(files);
+          }
+          e.target.value = "";
+        }}
+      />
+
+      {/* HEADER ATAS + KONTROL KERTAS, GRID & EXPORT PDF */}
+      <div className="bg-white border-b border-neutral-200 px-3 md:px-5 py-2.5 flex flex-wrap justify-between items-center gap-2 z-30 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-                Studio Whiteboard
+                Whiteboard
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 border border-neutral-200 text-neutral-600">
+              <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 border border-neutral-200 text-neutral-600 hidden sm:inline">
                 {project.status} ({project.progress}%)
               </span>
             </div>
-            <h3 className="text-sm md:text-base font-semibold text-neutral-900">
+            <h3 className="text-sm font-semibold text-neutral-900 leading-tight">
               {project.name}
             </h3>
           </div>
         </div>
 
-        {/* KONTROL ZOOM & TUTUP */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center border border-neutral-200 bg-neutral-50">
+        {/* KONTROL GRID, KERTAS PDF & ZOOM */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Snap Grid Toggle */}
+          <button
+            type="button"
+            onClick={() => setSnapToGrid(!snapToGrid)}
+            title="Kunci posisi foto & catatan ke garis grid (24px)"
+            className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+              snapToGrid
+                ? "bg-neutral-900 text-white border-neutral-900"
+                : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+            }`}
+          >
+            <Grid size={13} /> Snap Grid
+          </button>
+
+          {/* Auto-Rapikan Foto ke Grid */}
+          <button
+            type="button"
+            onClick={handleAutoArrangePhotosGrid}
+            title="Susun otomatis semua foto menjadi grid rapi di dalam batas kertas PDF"
+            className="px-2.5 py-1.5 text-[10px] uppercase tracking-wider border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <LayoutGrid size={13} /> Rapikan Grid
+          </button>
+
+          <div className="h-5 w-px bg-neutral-200 mx-0.5 hidden sm:block" />
+
+          {/* Pilihan Ukuran Kertas & Orientasi */}
+          <select
+            value={paperSize}
+            onChange={(e) => setPaperSize(e.target.value as PaperSizeId)}
+            title="Ukuran Kertas PDF"
+            className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 focus:outline-none focus:border-neutral-900 cursor-pointer"
+          >
+            <option value="a4">Kertas: A4</option>
+            <option value="a3">Kertas: A3</option>
+            <option value="f4">Kertas: F4</option>
+            <option value="slide">16:9 Slide</option>
+          </select>
+
+          <select
+            value={paperOrientation}
+            onChange={(e) =>
+              setPaperOrientation(e.target.value as PaperOrientation)
+            }
+            title="Orientasi Kertas"
+            className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 focus:outline-none focus:border-neutral-900 cursor-pointer"
+          >
+            <option value="landscape">Landscape</option>
+            <option value="portrait">Portrait</option>
+          </select>
+
+          {/* Tampilkan / Sembunyikan Garis Putus-Putus PDF */}
+          <button
+            type="button"
+            onClick={() => setShowPrintArea(!showPrintArea)}
+            title="Tampilkan / Sembunyikan garis putus-putus batas PDF"
+            className={`px-2 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+              showPrintArea
+                ? "bg-rose-50 text-rose-700 border-rose-300"
+                : "bg-white text-neutral-500 border-neutral-300"
+            }`}
+          >
+            {showPrintArea ? <Eye size={13} /> : <EyeOff size={13} />} Garis PDF
+          </button>
+
+          {/* Tombol Export PDF */}
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer size={13} /> Export PDF
+          </button>
+
+          {/* Kontrol Zoom */}
+          <div className="flex items-center border border-neutral-200 bg-neutral-50 ml-1">
             <button
               type="button"
               onClick={() =>
@@ -574,9 +1344,9 @@ export default function ProjectWhiteboard({
               title="Zoom Out"
               className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
             >
-              <ZoomOut size={15} />
+              <ZoomOut size={14} />
             </button>
-            <span className="px-2 text-xs font-mono text-neutral-700 min-w-[48px] text-center">
+            <span className="px-1.5 text-[11px] font-mono text-neutral-700 min-w-[42px] text-center">
               {Math.round(zoom * 100)}%
             </span>
             <button
@@ -587,30 +1357,53 @@ export default function ProjectWhiteboard({
               title="Zoom In"
               className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
             >
-              <ZoomIn size={15} />
+              <ZoomIn size={14} />
             </button>
             <button
               type="button"
-              onClick={resetView}
-              title="Reset Posisi Kanvas"
+              onClick={fitPrintAreaToScreen}
+              title="Paskan Area Kertas PDF ke Layar"
               className="p-1.5 border-l border-neutral-200 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
             >
-              <Maximize2 size={14} />
+              <Maximize2 size={13} />
             </button>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="bg-neutral-900 hover:bg-neutral-800 text-white px-3.5 py-1.5 text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            className="bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer ml-1"
           >
-            <X size={15} /> Tutup
+            <X size={14} /> Tutup
           </button>
         </div>
       </div>
 
       {/* AREA KANVAS UTAMA */}
       <div className="relative flex-1 overflow-hidden">
+        {/* OVERLAY SAAT DRAG FOTO DARI PC / WEBSITE LAIN */}
+        {isDraggingExternal && (
+          <div className="absolute inset-0 z-40 bg-neutral-900/40 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
+            <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
+              <Upload size={32} className="mx-auto text-neutral-900 mb-3" />
+              <p className="text-sm font-semibold text-neutral-900 uppercase tracking-wider">
+                Lepaskan Foto di Sini
+              </p>
+              <p className="text-xs text-neutral-500 mt-1">
+                Foto dari galeri PC atau website lain akan langsung masuk ke
+                Whiteboard
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* TOAST NOTIFIKASI */}
+        {toastMsg && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white px-4 py-2 text-xs shadow-lg">
+            {toastMsg}
+          </div>
+        )}
+
         {/* TOOLBAR KIRI ALA MIRO */}
         <div className="absolute left-3 md:left-4 top-4 z-30 bg-white border border-neutral-200 shadow-lg p-1.5 flex flex-col gap-1">
           <button
@@ -642,19 +1435,27 @@ export default function ProjectWhiteboard({
 
           <button
             type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Upload Foto dari Galeri PC (Bisa pilih banyak foto)"
+            className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
+          >
+            <Upload size={17} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowImageModal(true)}
+            title="Tempel Foto lewat Link Google Drive / URL"
+            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+          >
+            <ImageIcon size={17} />
+          </button>
+          <button
+            type="button"
             onClick={() => handleAddSticky("yellow")}
             title="Tambah Sticky Note"
             className="p-2.5 text-neutral-700 hover:bg-amber-100 cursor-pointer flex items-center justify-center"
           >
             <StickyNote size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowImageModal(true)}
-            title="Tempel Gambar / Denah / Render (Link Drive)"
-            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-          >
-            <ImageIcon size={17} />
           </button>
           <button
             type="button"
@@ -762,15 +1563,27 @@ export default function ProjectWhiteboard({
           </div>
         )}
 
-        {/* INFO SINGKAT POJOK BAWAH */}
-        <div className="absolute bottom-3 left-3 md:left-4 z-30 bg-white/90 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-500 hidden sm:block">
-          {tool === "pen"
-            ? "Mode Redline: Coret langsung di atas gambar atau papan"
-            : tool === "eraser"
-            ? "Mode Hapus: Klik coretan pena untuk menghapus"
-            : tool === "pan"
-            ? "Mode Geser: Tarik papan untuk berpindah area"
-            : "Klik & tarik item untuk memindahkan • Tarik area kosong untuk geser papan • Scroll untuk zoom"}
+        {/* INFO SINGKAT & TOGGLE FOOTER PDF POJOK BAWAH */}
+        <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
+          <div className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-600 pointer-events-auto shadow-sm">
+            {tool === "pen"
+              ? "Mode Redline: Coret langsung di atas gambar atau papan"
+              : tool === "eraser"
+              ? "Mode Hapus: Klik coretan pena untuk menghapus"
+              : "Tips: Tarik foto dari PC ke sini • Copy foto dari web lalu tekan Ctrl+V • Klik 'Rapikan Grid' untuk merapikan foto"}
+          </div>
+
+          {showPrintArea && (
+            <label className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-700 flex items-center gap-2 cursor-pointer pointer-events-auto shadow-sm">
+              <input
+                type="checkbox"
+                checked={includeStudioFooter}
+                onChange={(e) => setIncludeStudioFooter(e.target.checked)}
+                className="accent-neutral-900 cursor-pointer"
+              />
+              Kop / Info Studio di PDF
+            </label>
+          )}
         </div>
 
         {loadingBoard && (
@@ -795,10 +1608,11 @@ export default function ProjectWhiteboard({
               : "cursor-default"
           }`}
           style={{
-            backgroundColor: "#f7f7f6",
-            backgroundImage:
-              "radial-gradient(#d4d4d4 1.25px, transparent 1.25px)",
-            backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
+            backgroundColor: "#efefee",
+            backgroundImage: snapToGrid
+              ? `linear-gradient(to right, rgba(0,0,0,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.04) 1px, transparent 1px)`
+              : "radial-gradient(#cccccc 1.25px, transparent 1.25px)",
+            backgroundSize: `${GRID_SIZE * zoom}px ${GRID_SIZE * zoom}px`,
             backgroundPosition: `${pan.x}px ${pan.y}px`,
           }}
         >
@@ -810,6 +1624,77 @@ export default function ProjectWhiteboard({
             }}
             className="absolute top-0 left-0 w-0 h-0"
           >
+            {/* GARIS PUTUS-PUTUS BATAS AREA EXPORT PDF */}
+            {showPrintArea && (
+              <div
+                style={{
+                  left: 0,
+                  top: 0,
+                  width: paperW,
+                  height: paperH,
+                  pointerEvents: "none",
+                }}
+                className="absolute bg-white/85 border-2 border-dashed border-rose-500 shadow-sm z-0"
+              >
+                {/* Label Batas Area PDF di atas bingkai */}
+                <div className="absolute -top-7 left-0 flex items-center gap-2 whitespace-nowrap">
+                  <span className="bg-rose-600 text-white text-[10px] font-semibold uppercase tracking-[0.16em] px-2.5 py-1">
+                    Batas Area Export PDF — {spec.label}{" "}
+                    {paperOrientation.toUpperCase()} ({paperWMm} × {paperHMm}{" "}
+                    mm)
+                  </span>
+                  <span className="text-[10px] text-neutral-500">
+                    Susun foto & catatan di dalam garis putus-putus ini
+                  </span>
+                </div>
+
+                {/* Pratinjau Kop / Footer Atelier Duasisi di bagian bawah kertas */}
+                {includeStudioFooter && (
+                  <div
+                    style={{ height: footerHeightPx }}
+                    className="absolute left-0 right-0 bottom-0 bg-white border-t border-neutral-900 px-5 flex items-center justify-between"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={STUDIO_LOGO_URL}
+                        alt="Logo"
+                        className="w-7 h-7 rounded-full object-cover border border-neutral-300"
+                      />
+                      <div>
+                        <p className="text-[10px] font-bold tracking-[0.2em] uppercase text-neutral-900">
+                          ATELIER DUASISI
+                        </p>
+                        <p className="text-[8px] uppercase tracking-[0.15em] text-neutral-400">
+                          Architecture & Interior Design Studio
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-xs font-semibold text-neutral-900">
+                        {project.name}
+                      </p>
+                      <p className="text-[9px] text-neutral-500">
+                        {project.category} • {project.status} (
+                        {project.progress}%)
+                      </p>
+                    </div>
+                    <div className="text-right text-[9px] text-neutral-500">
+                      <p className="font-semibold text-neutral-800">
+                        {spec.label} ({paperOrientation.toUpperCase()})
+                      </p>
+                      <p>
+                        {new Date().toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* LAYER 1: FRAME / ZONA AREA */}
             {frames.map((raw) => {
               const item = getMergedItem(raw);
@@ -832,11 +1717,11 @@ export default function ProjectWhiteboard({
                   style={{
                     left: item.x,
                     top: item.y,
-                    width: item.width || 520,
-                    height: item.height || 380,
+                    width: item.width || 504,
+                    height: item.height || 360,
                     pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
                   }}
-                  className={`absolute bg-white/70 border-2 transition-shadow ${
+                  className={`absolute bg-white/70 border-2 transition-shadow z-[5] ${
                     isSelected
                       ? "border-neutral-900 shadow-md"
                       : "border-dashed border-neutral-300"
@@ -866,7 +1751,6 @@ export default function ProjectWhiteboard({
                     )}
                   </div>
 
-                  {/* Resize Handle */}
                   {isSelected && (
                     <div
                       onPointerDown={(e) => {
@@ -875,8 +1759,8 @@ export default function ProjectWhiteboard({
                           id: item.id,
                           startClientX: e.clientX,
                           startClientY: e.clientY,
-                          origW: item.width || 520,
-                          origH: item.height || 380,
+                          origW: item.width || 504,
+                          origH: item.height || 360,
                         });
                       }}
                       className="absolute right-0 bottom-0 w-4 h-4 bg-neutral-900 cursor-nwse-resize"
@@ -914,8 +1798,8 @@ export default function ProjectWhiteboard({
                     style={{
                       left: item.x,
                       top: item.y,
-                      width: item.width || 220,
-                      height: item.height || 180,
+                      width: item.width || 216,
+                      height: item.height || 168,
                       backgroundColor: palette.bg,
                       borderColor: isSelected ? "#171717" : palette.border,
                       pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
@@ -975,8 +1859,8 @@ export default function ProjectWhiteboard({
                             id: item.id,
                             startClientX: e.clientX,
                             startClientY: e.clientY,
-                            origW: item.width || 220,
-                            origH: item.height || 180,
+                            origW: item.width || 216,
+                            origH: item.height || 168,
                           });
                         }}
                         className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
@@ -1006,8 +1890,8 @@ export default function ProjectWhiteboard({
                     style={{
                       left: item.x,
                       top: item.y,
-                      width: item.width || 340,
-                      height: item.height || 250,
+                      width: item.width || 336,
+                      height: item.height || 240,
                       pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
                     }}
                     className={`absolute bg-white border-2 shadow-md flex flex-col overflow-hidden ${
@@ -1055,8 +1939,8 @@ export default function ProjectWhiteboard({
                             id: item.id,
                             startClientX: e.clientX,
                             startClientY: e.clientY,
-                            origW: item.width || 340,
-                            origH: item.height || 250,
+                            origW: item.width || 336,
+                            origH: item.height || 240,
                           });
                         }}
                         className="absolute right-0 bottom-0 w-4 h-4 bg-neutral-900 cursor-nwse-resize"
@@ -1121,7 +2005,7 @@ export default function ProjectWhiteboard({
               );
             })}
 
-            {/* LAYER 3: CORETAN PENA / REDLINE (DI ATAS GAMBAR & CATATAN) */}
+            {/* LAYER 3: CORETAN PENA / REDLINE */}
             <svg
               className="absolute top-0 left-0 overflow-visible z-30"
               width="1"
@@ -1164,13 +2048,13 @@ export default function ProjectWhiteboard({
         </div>
       </div>
 
-      {/* MODAL TEMPEL GAMBAR / DENAH */}
+      {/* MODAL TEMPEL GAMBAR VIA LINK */}
       {showImageModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white border border-neutral-200 w-full max-w-md p-6 space-y-4 shadow-xl">
             <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
               <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
-                Pin Gambar / Denah ke Whiteboard
+                Pin Gambar lewat Link Drive / URL
               </h4>
               <button
                 type="button"
@@ -1180,7 +2064,7 @@ export default function ProjectWhiteboard({
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleAddImage} className="space-y-4">
+            <form onSubmit={handleAddImageByUrl} className="space-y-4">
               <div>
                 <label className="block text-xs text-neutral-600 mb-1">
                   Link Foto Google Drive / URL Gambar
@@ -1194,8 +2078,8 @@ export default function ProjectWhiteboard({
                   className="w-full px-3 py-2 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
                 />
                 <p className="text-[10px] text-neutral-400 mt-1">
-                  Pastikan file di Google Drive sudah diset "Siapa saja yang
-                  memiliki link (Pelihat)".
+                  Atau tutup jendela ini lalu tarik langsung foto dari folder PC
+                  / tekan Ctrl+V di papan.
                 </p>
               </div>
               <div>
@@ -1206,7 +2090,7 @@ export default function ProjectWhiteboard({
                   type="text"
                   value={imageCaptionInput}
                   onChange={(e) => setImageCaptionInput(e.target.value)}
-                  placeholder="Contoh: Denah Lantai 1 — Alternatif B"
+                  placeholder="Contoh: Referensi Fasad — Alternatif B"
                   className="w-full px-3 py-2 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
                 />
               </div>
