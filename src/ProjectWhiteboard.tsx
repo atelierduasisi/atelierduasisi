@@ -186,13 +186,11 @@ function compressImageBlob(
         let quality = 0.8;
         let dataUrl = canvas.toDataURL("image/jpeg", quality);
 
-        // Turunkan kualitas bertahap jika ukuran masih melebihi batas aman Firestore
         while (dataUrl.length > 480000 && quality > 0.35) {
           quality -= 0.15;
           dataUrl = canvas.toDataURL("image/jpeg", quality);
         }
 
-        // Jika masih terlalu besar, perkecil resolusi
         if (dataUrl.length > 520000) {
           const smallCanvas = document.createElement("canvas");
           smallCanvas.width = Math.round(targetW * 0.7);
@@ -201,12 +199,17 @@ function compressImageBlob(
           if (sCtx) {
             sCtx.fillStyle = "#ffffff";
             sCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
-            sCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+            sCtx.drawImage(
+              canvas,
+              0,
+              0,
+              smallCanvas.width,
+              smallCanvas.height
+            );
             dataUrl = smallCanvas.toDataURL("image/jpeg", 0.65);
           }
         }
 
-        // Hitung ukuran kartu awal yang proporsional di papan
         const cardMaxW = 360;
         const ratio = targetH / targetW;
         const cardW = Math.min(cardMaxW, Math.max(200, targetW));
@@ -432,7 +435,7 @@ export default function ProjectWhiteboard({
 
   const handleImageFiles = async (files: File[], dropWorldPos?: Point) => {
     const imageFiles = files.filter(
-      (f) => f.type && f.type.startsWith("image/")
+      (f) => f.type && f.type.indexOf("image/") === 0
     );
     if (imageFiles.length === 0) return;
 
@@ -493,7 +496,7 @@ export default function ProjectWhiteboard({
       if (clip.items) {
         for (let i = 0; i < clip.items.length; i++) {
           const item = clip.items[i];
-          if (item.type && item.type.startsWith("image/")) {
+          if (item.type && item.type.indexOf("image/") === 0) {
             const f = item.getAsFile();
             if (f) pastedFiles.push(f);
           }
@@ -534,11 +537,11 @@ export default function ProjectWhiteboard({
         textData &&
         /^https?:\/\//i.test(textData) &&
         (/\.(jpg|jpeg|png|webp|gif|bmp)(\?.*)?$/i.test(textData) ||
-          textData.includes("drive.google.com") ||
-          textData.includes("lh3.googleusercontent.com") ||
-          textData.includes("pinimg.com") ||
-          textData.includes("unsplash.com") ||
-          textData.includes("archdaily"))
+          textData.indexOf("drive.google.com") !== -1 ||
+          textData.indexOf("lh3.googleusercontent.com") !== -1 ||
+          textData.indexOf("pinimg.com") !== -1 ||
+          textData.indexOf("unsplash.com") !== -1 ||
+          textData.indexOf("archdaily") !== -1)
       ) {
         e.preventDefault();
         const url = convertDriveLink(textData);
@@ -589,7 +592,7 @@ export default function ProjectWhiteboard({
 
     // 1. Jika user menarik file foto langsung dari folder PC
     const droppedFiles = Array.from(e.dataTransfer.files || []).filter(
-      (f) => f.type && f.type.startsWith("image/")
+      (f) => f.type && f.type.indexOf("image/") === 0
     );
     if (droppedFiles.length > 0) {
       await handleImageFiles(droppedFiles, dropPos);
@@ -636,7 +639,6 @@ export default function ProjectWhiteboard({
     const usableW = paperW - padX * 2;
     const usableH = paperH - footerHeightPx - padY * 2;
 
-    // Tentukan jumlah kolom ideal berdasarkan jumlah foto & orientasi kertas
     let cols = 2;
     if (photos.length === 1) {
       cols = 1;
@@ -1088,7 +1090,9 @@ export default function ProjectWhiteboard({
     if (tool === "pen" && activeStroke) {
       const pt = screenToWorld(e.clientX, e.clientY);
       const last = activeStroke[activeStroke.length - 1];
-      const dist = Math.hypot(pt.x - last.x, pt.y - last.y);
+      const dx = pt.x - last.x;
+      const dy = pt.y - last.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist > 2.5) {
         setActiveStroke([...activeStroke, pt]);
       }
