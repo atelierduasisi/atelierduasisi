@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import {
   LayoutDashboard,
   FolderKanban,
@@ -14,13 +14,8 @@ import {
   PlusCircle,
   Settings,
   Save,
-  LogIn,
   LogOut,
   ShieldCheck,
-  Lock,
-  Mail,
-  Phone,
-  MapPin,
   Globe,
   ChevronLeft,
   ChevronRight,
@@ -30,14 +25,25 @@ import {
   ArrowUpRight,
   MessageSquare,
   PenTool,
-  Trash2,
-  Link2,
+  Eye,
+  LayoutGrid,
+  Plus,
+  Info,
   X,
 } from "lucide-react";
 import { db } from "./firebase";
 import InternshipManager from "./InternshipManager";
 import StaffStudioManager from "./StaffStudioManager";
 import ProjectWhiteboard from "./ProjectWhiteboard";
+import ProjectHubModal, {
+  PACKAGE_OPTIONS,
+  PackageId,
+  buildPackagePayload,
+  WORKFLOW_PHASES,
+  WorkflowPhaseId,
+  inferWorkflowPhase,
+  getWorkflowPhaseDef,
+} from "./ProjectHubModal";
 import {
   getAuth,
   signInWithEmailAndPassword,
@@ -51,13 +57,19 @@ import {
   updateDoc,
   doc,
   query,
-  where,
   onSnapshot,
   serverTimestamp,
   deleteDoc,
 } from "firebase/firestore";
 
 const auth = getAuth();
+
+function getInitials(name: string): string {
+  const parts = (name || "").trim().split(/\s+/);
+  if (parts.length === 0 || !parts[0]) return "TM";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 export default function App() {
   useEffect(() => {
@@ -111,7 +123,7 @@ export default function App() {
   const [cmsReordering, setCmsReordering] = useState(false);
 
   // ==========================================
-  // STATE UNTUK ASISTENSI & WHITEBOARD PER PROYEK
+  // STATE KANBAN, HUB CHAT/PROGRES & WHITEBOARD
   // ==========================================
   const [assistanceProjectId, setAssistanceProjectId] = useState<string | null>(
     null
@@ -122,6 +134,21 @@ export default function App() {
   const [assistanceCounts, setAssistanceCounts] = useState<{
     [projectId: string]: number;
   }>({});
+  const [projectViewMode, setProjectViewMode] = useState<"kanban" | "grid">(
+    "kanban"
+  );
+  const [projectFilter, setProjectFilter] = useState<
+    "all" | "mine" | "active" | "done"
+  >("all");
+  const [projectSearch, setProjectSearch] = useState("");
+  const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+  const [dragOverPhase, setDragOverPhase] = useState<WorkflowPhaseId | null>(
+    null
+  );
+  const [openPhaseInfoId, setOpenPhaseInfoId] =
+    useState<WorkflowPhaseId | null>(null);
+  const [quickAddPhaseModal, setQuickAddPhaseModal] =
+    useState<WorkflowPhaseId | null>(null);
 
   const studioLogoUrl =
     "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
@@ -162,7 +189,6 @@ export default function App() {
     "https://lh3.googleusercontent.com/d/1cD9kfEVp7C2UGlM8i1PEVv7uBC7wxb07",
   ];
 
-  // Gabungan Slide Utama untuk Beranda
   const heroSlides = [
     ...aksenPhotos.map((img, i) => ({
       title: "Aksén Coffee — Private Slow Bar",
@@ -189,7 +215,6 @@ export default function App() {
     })),
   ];
 
-  // Durasi slide 8.5 detik agar detail foto bisa dilihat lebih lama
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
@@ -204,7 +229,6 @@ export default function App() {
       (prev) => (prev - 1 + heroSlides.length) % heroSlides.length
     );
 
-  // Daftar Proyek Portofolio Bawaan (Default)
   const allPortfolioProjects = [
     {
       id: "aksen-coffee",
@@ -266,7 +290,6 @@ export default function App() {
     },
   ];
 
-  // LOGIKA CMS: Jika ada karya di Firebase, pakai itu. Jika kosong, pakai bawaan.
   const displayPortfolio =
     publicPortfolio.length > 0 ? publicPortfolio : allPortfolioProjects;
 
@@ -278,9 +301,13 @@ export default function App() {
   const [projectsList, setProjectsList] = useState<any[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
 
+  // State Tambah Proyek Baru
   const [newProjName, setNewProjName] = useState("");
-  const [newProjCategory, setNewProjCategory] = useState(
-    "Desain Arsitektur & Interior"
+  const [newProjPackage, setNewProjPackage] = useState<PackageId>("arch_pro");
+  const [newProjPhase, setNewProjPhase] =
+    useState<WorkflowPhaseId>("pra_desain");
+  const [newProjAssignedEmails, setNewProjAssignedEmails] = useState<string[]>(
+    []
   );
   const [newProjDesc, setNewProjDesc] = useState("");
   const [newProjDrive, setNewProjDrive] = useState("");
@@ -351,7 +378,7 @@ export default function App() {
   ];
 
   // ============================================================================
-  // SINKRONISASI DATA STAFF STUDIO DARI FIRESTORE (UNTUK TIM STUDIO & DASHBOARD)
+  // SINKRONISASI DATA STAFF STUDIO DARI FIRESTORE
   // ============================================================================
   const [firestoreStaff, setFirestoreStaff] = useState<any[]>([]);
 
@@ -372,13 +399,13 @@ export default function App() {
       (activeTab === "admin" ||
         activeTab === "dashboard" ||
         activeTab === "reports" ||
-        activeTab === "projects")
+        activeTab === "projects" ||
+        activeTab === "manage")
     ) {
       fetchFirestoreStaff();
     }
   }, [currentUser, activeTab]);
 
-  // Gabungkan staff aktif dari Firestore + staff bawaan tanpa duplikat
   const firestoreEmails = firestoreStaff.map((s) =>
     (s.email || "").toLowerCase()
   );
@@ -402,7 +429,6 @@ export default function App() {
     ),
   ];
 
-  // Perbarui nama tampilan otomatis jika user login terdaftar di Firestore studio_staff
   useEffect(() => {
     if (!currentUser || isPrincipal) return;
     const email = currentUser.email ? currentUser.email.toLowerCase() : "";
@@ -413,7 +439,7 @@ export default function App() {
   }, [currentUser, isPrincipal, firestoreStaff]);
 
   // ============================================================================
-  // HITUNG JUMLAH PESAN ASISTENSI PER PROYEK (REAL-TIME)
+  // HITUNG JUMLAH PESAN CHAT PER PROYEK (REAL-TIME)
   // ============================================================================
   useEffect(() => {
     if (!currentUser) return;
@@ -430,15 +456,12 @@ export default function App() {
         setAssistanceCounts(counts);
       },
       (error) => {
-        console.error("Gagal memuat ringkasan asistensi:", error);
+        console.error("Gagal memuat ringkasan chat:", error);
       }
     );
     return () => unsub();
   }, [currentUser]);
 
-  // ============================================================================
-  // FUNGSI MEMUAT DATA WEB PUBLIK DARI FIREBASE (TERURUT SESUAI SUSUNAN)
-  // ============================================================================
   useEffect(() => {
     fetchPublicPortfolio();
   }, []);
@@ -447,8 +470,8 @@ export default function App() {
     try {
       const querySnapshot = await getDocs(collection(db, "public_portfolio"));
       const list: any[] = [];
-      querySnapshot.forEach((doc) => {
-        list.push({ id: doc.id, ...doc.data() });
+      querySnapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() });
       });
       list.sort((a, b) => {
         const orderA = typeof a.order === "number" ? a.order : 9999;
@@ -461,9 +484,6 @@ export default function App() {
     }
   };
 
-  // ============================================================================
-  // FUNGSI CEK ABSEN HARI INI SAAT BARU LOGIN (ANTI-ERROR DATE FORMAT)
-  // ============================================================================
   useEffect(() => {
     const checkTodayAttendance = async () => {
       if (!currentUser) return;
@@ -482,11 +502,11 @@ export default function App() {
         let foundStatus = "Belum Absen";
         let foundDocId = null;
 
-        querySnapshot.forEach((doc) => {
-          const data = doc.data();
+        querySnapshot.forEach((dItem) => {
+          const data = dItem.data();
           if (data.email === email && data.date === todayStr) {
             foundStatus = data.status;
-            foundDocId = doc.id;
+            foundDocId = dItem.id;
           }
         });
 
@@ -582,8 +602,9 @@ export default function App() {
         const initialProjects = [
           {
             name: "Aksén Coffee Backyard",
-            category: "Commercial & Outdoor Space",
-            status: "Selesai (Desain)",
+            category: "Interior Design",
+            ...buildPackagePayload("int_pro", "done"),
+            status: "Finish Project / Done",
             progress: 100,
             team: "Tim Studio Utama",
             driveLink: "https://drive.google.com/",
@@ -591,9 +612,10 @@ export default function App() {
           },
           {
             name: "KH House",
-            category: "Desain Arsitektur & Interior",
-            status: "Pengembangan DED",
-            progress: 55,
+            category: "Architecture & Interior",
+            ...buildPackagePayload("combo_pro", "ded"),
+            status: "Gambar Kerja (DED)",
+            progress: 65,
             team: "Saifani & Aurelia",
             driveLink:
               "https://drive.google.com/drive/folders/1-mLyd1htQaXqhjBl2-Imkyor_DtCxsd5",
@@ -617,14 +639,19 @@ export default function App() {
   const handleUpdateProject = async (
     id: string,
     newProgress: number,
-    newStatus: string
+    newStatus: string,
+    newPhase?: WorkflowPhaseId
   ) => {
     try {
       const projectRef = doc(db, "projects", id);
-      await updateDoc(projectRef, {
+      const payload: any = {
         progress: Number(newProgress),
         status: newStatus,
-      });
+      };
+      if (newPhase) {
+        payload.workflowPhase = newPhase;
+      }
+      await updateDoc(projectRef, payload);
       alert("Progres proyek berhasil di-update secara real-time!");
       fetchProjects();
     } catch (error) {
@@ -632,26 +659,144 @@ export default function App() {
     }
   };
 
-  const handleAddProject = async (e: React.FormEvent) => {
+  // PINDAHKAN PROYEK ANTAR KOLOM KANBAN (DRAG & DROP / TOMBOL PANAH)
+  const handleMoveProjectPhase = async (
+    projectId: string,
+    targetPhaseId: WorkflowPhaseId
+  ) => {
+    const targetProj = projectsList.find((p) => p.id === projectId);
+    if (!targetProj) return;
+    const currentPhase = inferWorkflowPhase(targetProj);
+    if (currentPhase === targetPhaseId) return;
+
+    const assignedList: string[] = Array.isArray(targetProj.assignedEmails)
+      ? targetProj.assignedEmails.map((em: string) => (em || "").toLowerCase())
+      : [];
+    const allowed =
+      isPrincipal ||
+      assignedList.length === 0 ||
+      assignedList.indexOf(currentEmailLower) !== -1;
+
+    if (!allowed) {
+      alert(
+        "Hanya Principal atau tim pemegang proyek yang dapat memindahkan tahap proyek ini."
+      );
+      return;
+    }
+
+    const phaseDef = getWorkflowPhaseDef(targetPhaseId);
+    const nextProgress =
+      targetPhaseId === "done" ? 100 : Number(targetProj.progress || 0);
+    const nextStatus =
+      targetPhaseId === "done"
+        ? "Finish Project / Done"
+        : `Fase ${phaseDef.step}: ${phaseDef.shortTitle}`;
+
+    // Update UI instan (optimistic)
+    setProjectsList((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              workflowPhase: targetPhaseId,
+              progress: nextProgress,
+              status: nextStatus,
+            }
+          : p
+      )
+    );
+
+    try {
+      await updateDoc(doc(db, "projects", projectId), {
+        workflowPhase: targetPhaseId,
+        progress: nextProgress,
+        status: nextStatus,
+      });
+
+      const now = new Date();
+      await addDoc(collection(db, "project_assistance"), {
+        projectId: targetProj.id,
+        projectName: targetProj.name,
+        senderEmail: currentEmailLower,
+        senderName: reportName || currentUser?.email || "Tim Studio",
+        senderRole: isPrincipal ? "Principal" : "Pemegang Proyek",
+        stageTag: "Auto Progress",
+        isProgressUpdate: true,
+        prevProgress: Number(targetProj.progress || 0),
+        newProgress: nextProgress,
+        newStatusLabel: `Pindah Fase → ${phaseDef.step}: ${phaseDef.title}`,
+        text: `Proyek dipindahkan ke tahap "${phaseDef.title}" (${phaseDef.duration}).`,
+        dateStr: now.toLocaleDateString("id-ID", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }),
+        timeStr: now.toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        createdAtMs: now.getTime(),
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("Gagal memindahkan fase proyek:", error);
+      fetchProjects();
+    }
+  };
+
+  const toggleNewProjEmail = (email: string) => {
+    const lower = email.toLowerCase();
+    setNewProjAssignedEmails((prev) =>
+      prev.indexOf(lower) !== -1
+        ? prev.filter((em) => em !== lower)
+        : [...prev, lower]
+    );
+  };
+
+  const handleAddProject = async (
+    e: React.FormEvent,
+    overridePhase?: WorkflowPhaseId
+  ) => {
     e.preventDefault();
     if (!newProjName.trim()) {
       alert("Nama proyek wajib diisi!");
       return;
     }
     try {
+      const targetPhase = overridePhase || newProjPhase;
+      const phaseDef = getWorkflowPhaseDef(targetPhase);
+      const pkgPayload = buildPackagePayload(newProjPackage, targetPhase);
+      const pkgMeta = PACKAGE_OPTIONS.find((p) => p.id === newProjPackage);
+      const selectedMembers = combinedTeamList.filter(
+        (m) => newProjAssignedEmails.indexOf(m.email.toLowerCase()) !== -1
+      );
+      const teamLabel =
+        selectedMembers.length > 0
+          ? selectedMembers.map((m) => m.name).join(", ")
+          : "Tim Studio Utama";
+
       await addDoc(collection(db, "projects"), {
         name: newProjName,
-        category: newProjCategory,
-        status: "Tahap Awal",
-        progress: 10,
-        team: "Tim Studio Utama",
+        category: pkgMeta ? pkgMeta.shortGroup : "Architecture & Interior",
+        ...pkgPayload,
+        status:
+          targetPhase === "done"
+            ? "Finish Project / Done"
+            : `Fase ${phaseDef.step}: ${phaseDef.shortTitle}`,
+        progress: targetPhase === "done" ? 100 : 0,
+        team: teamLabel,
+        assignedEmails: newProjAssignedEmails,
         driveLink: newProjDrive || "https://drive.google.com",
         desc: newProjDesc || "Proyek baru studio Atelier Duasisi.",
       });
-      alert("Proyek baru berhasil ditambahkan!");
+      alert(
+        `Proyek "${newProjName}" berhasil ditambahkan ke tahap ${phaseDef.title}!`
+      );
       setNewProjName("");
       setNewProjDesc("");
       setNewProjDrive("");
+      setNewProjAssignedEmails([]);
+      setQuickAddPhaseModal(null);
       fetchProjects();
     } catch (error) {
       console.error("Gagal menambah proyek:", error);
@@ -663,8 +808,8 @@ export default function App() {
       const q = query(collection(db, "daily_reports"));
       const querySnapshot = await getDocs(q);
       const list: any[] = [];
-      querySnapshot.forEach((doc) => {
-        list.push({ id: doc.id, ...doc.data() });
+      querySnapshot.forEach((dItem) => {
+        list.push({ id: dItem.id, ...dItem.data() });
       });
       setReportsList(list);
     } catch (error) {
@@ -699,7 +844,7 @@ export default function App() {
   };
 
   // ============================================================================
-  // FUNGSI CMS WEB PUBLIK (TAMBAH, EDIT, GESER SUSUNAN, IMPOR & HAPUS KARYA)
+  // FUNGSI CMS WEB PUBLIK
   // ============================================================================
   const handleAddPublicProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -857,13 +1002,9 @@ export default function App() {
     }
   };
 
-  // ============================================================================
-  // FUNGSI ABSEN CHECK-IN DAN CHECK-OUT (ANTI-ERROR DATE FORMAT)
-  // ============================================================================
   const handleClockIn = async () => {
     try {
       setLoading(true);
-
       const d = new Date();
       const m = d.getMonth() + 1;
       const day = d.getDate();
@@ -909,7 +1050,6 @@ export default function App() {
     }
   };
 
-  // Proyek aktif untuk modal Asistensi & Whiteboard
   const activeAssistanceProject = assistanceProjectId
     ? projectsList.find((p) => p.id === assistanceProjectId) || null
     : null;
@@ -917,6 +1057,33 @@ export default function App() {
   const activeWhiteboardProject = whiteboardProjectId
     ? projectsList.find((p) => p.id === whiteboardProjectId) || null
     : null;
+
+  const currentEmailLower = (currentUser?.email || "").toLowerCase();
+
+  // Filter daftar proyek untuk Kanban & Grid
+  const filteredProjectsList = projectsList.filter((project) => {
+    const phaseId = inferWorkflowPhase(project);
+    const assignedList: string[] = Array.isArray(project.assignedEmails)
+      ? project.assignedEmails.map((em: string) => (em || "").toLowerCase())
+      : [];
+    const isMine =
+      isPrincipal ||
+      assignedList.length === 0 ||
+      assignedList.indexOf(currentEmailLower) !== -1;
+
+    if (projectFilter === "mine" && !isMine) return false;
+    if (projectFilter === "active" && phaseId === "done") return false;
+    if (projectFilter === "done" && phaseId !== "done") return false;
+
+    if (projectSearch.trim()) {
+      const q = projectSearch.trim().toLowerCase();
+      const hay = `${project.name || ""} ${project.team || ""} ${
+        project.packageLabel || ""
+      }`.toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
 
   // ============================================================================
   // 1. TAMPILAN LANDING PAGE PUBLIK
@@ -1511,7 +1678,7 @@ export default function App() {
   // ============================================================================
   return (
     <div className="flex flex-col md:flex-row h-screen bg-neutral-50 font-sans text-neutral-900 overflow-hidden">
-      {/* NAVIGASI MOBILE (Di Tampilan HP) */}
+      {/* NAVIGASI MOBILE */}
       <div className="flex md:hidden overflow-x-auto gap-2 p-3 bg-white border-b border-neutral-200 text-xs uppercase tracking-wider shrink-0 w-full shadow-sm z-40">
         <button
           onClick={() => setActiveTab("dashboard")}
@@ -1599,8 +1766,8 @@ export default function App() {
         </button>
       </div>
 
-      {/* NAVIGASI DESKTOP / LAPTOP */}
-      <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex">
+      {/* NAVIGASI DESKTOP */}
+      <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex shrink-0">
         <div className="p-6">
           <div className="mb-10 flex items-center gap-3">
             <img
@@ -1726,8 +1893,8 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-6 md:p-8">
-        <header className="flex justify-between items-center mb-8 pb-4 border-b border-neutral-200">
+      <main className="flex-1 overflow-y-auto p-5 md:p-8 min-w-0">
+        <header className="flex justify-between items-center mb-6 pb-4 border-b border-neutral-200">
           <div>
             <img
               src={headerLogoUrl}
@@ -1800,7 +1967,13 @@ export default function App() {
                   Proyek Desain Aktif
                 </span>
                 <p className="text-3xl font-light text-neutral-900 mt-2">
-                  {projectsList.length}
+                  {
+                    projectsList.filter((p) => inferWorkflowPhase(p) !== "done")
+                      .length
+                  }
+                  <span className="text-sm text-neutral-400 ml-2">
+                    / {projectsList.length} total
+                  </span>
                 </p>
               </div>
               <div className="bg-white p-6 border border-neutral-200">
@@ -1826,7 +1999,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB CMS - HANYA BISA DIAKSES OLEH PRINCIPAL */}
+        {/* TAB CMS - HANYA PRINCIPAL */}
         {activeTab === "cms" && isPrincipal && (
           <div className="space-y-8">
             <div className="bg-white p-6 border border-neutral-200">
@@ -1920,8 +2093,7 @@ export default function App() {
                 </div>
                 <div>
                   <label className="block text-xs text-neutral-600 mb-1">
-                    Link Foto Galeri Lengkap (Pisahkan dengan tanda koma —
-                    tambah atau hapus link foto di sini)
+                    Link Foto Galeri Lengkap (Pisahkan dengan tanda koma)
                   </label>
                   <textarea
                     rows={3}
@@ -2008,11 +2180,10 @@ export default function App() {
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
                     Database portofolio masih kosong (Web Publik sedang
                     menampilkan karya bawaan). <br />
-                    Klik tombol <strong>
-                      Impor Karya Default ke Database
-                    </strong>{" "}
-                    di atas jika ingin mengedit, menghapus, atau menggeser
-                    susunan karya bawaan.
+                    Klik tombol{" "}
+                    <strong>Impor Karya Default ke Database</strong> di atas
+                    jika ingin mengedit, menghapus, atau menggeser susunan karya
+                    bawaan.
                   </div>
                 ) : (
                   publicPortfolio.map((proj, index) => (
@@ -2120,47 +2291,518 @@ export default function App() {
           </div>
         )}
 
+        {/* ================================================================ */}
+        {/* TAB RUANG PROYEK: PAPAN KANBAN 7 TAHAP + TAMPILAN GRID           */}
+        {/* ================================================================ */}
         {activeTab === "projects" && (
-          <div className="space-y-6">
-            <div className="bg-white border border-neutral-200 p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-              <div>
-                <h3 className="text-base font-semibold text-neutral-900">
-                  Ruang Proyek, Asistensi & Whiteboard
-                </h3>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  Pantau progres, tahapan desain, buka kolom Asistensi & Chat,
-                  atau Whiteboard kolaboratif pada masing-masing proyek.
-                </p>
+          <div className="space-y-5">
+            {/* HEADER KONTROL KANBAN / FILTER / SEARCH */}
+            <div className="bg-white border border-neutral-200 p-4 md:p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-neutral-900">
+                    Alur Proyek Studio — Papan Kanban
+                  </h3>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    Seret kartu proyek antar kolom (atau klik panah &lt; / &gt;)
+                    untuk memindahkan tahap dari Pra-Desain hingga Finish
+                    Project / Done.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={projectSearch}
+                    onChange={(e) => setProjectSearch(e.target.value)}
+                    placeholder="Cari nama proyek / tim..."
+                    className="px-3 py-1.5 border border-neutral-300 text-xs w-44 sm:w-52 focus:outline-none focus:border-neutral-900"
+                  />
+
+                  <div className="flex border border-neutral-300 bg-neutral-50">
+                    <button
+                      type="button"
+                      onClick={() => setProjectViewMode("kanban")}
+                      className={`px-3 py-1.5 text-[11px] uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer ${
+                        projectViewMode === "kanban"
+                          ? "bg-neutral-900 text-white font-semibold"
+                          : "text-neutral-600 hover:bg-neutral-200"
+                      }`}
+                    >
+                      <FolderKanban size={13} /> Kanban
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProjectViewMode("grid")}
+                      className={`px-3 py-1.5 text-[11px] uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer ${
+                        projectViewMode === "grid"
+                          ? "bg-neutral-900 text-white font-semibold"
+                          : "text-neutral-600 hover:bg-neutral-200"
+                      }`}
+                    >
+                      <LayoutGrid size={13} /> Grid
+                    </button>
+                  </div>
+
+                  {isPrincipal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewProjPhase("pra_desain");
+                        setQuickAddPhaseModal("pra_desain");
+                      }}
+                      className="bg-neutral-900 hover:bg-neutral-800 text-white px-3.5 py-1.5 text-[11px] uppercase tracking-wider font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus size={14} /> Proyek Baru
+                    </button>
+                  )}
+                </div>
               </div>
-              <span className="text-[11px] uppercase tracking-wider px-3 py-1 bg-neutral-100 border border-neutral-200 text-neutral-700">
-                {projectsList.length} Proyek Aktif
-              </span>
+
+              {/* FILTER PILL */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-neutral-100">
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: "all", label: `Semua (${projectsList.length})` },
+                    { id: "mine", label: "Proyek Saya" },
+                    {
+                      id: "active",
+                      label: `Aktif (${
+                        projectsList.filter(
+                          (p) => inferWorkflowPhase(p) !== "done"
+                        ).length
+                      })`,
+                    },
+                    {
+                      id: "done",
+                      label: `Finish / Done (${
+                        projectsList.filter(
+                          (p) => inferWorkflowPhase(p) === "done"
+                        ).length
+                      })`,
+                    },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setProjectFilter(f.id as any)}
+                      className={`px-3 py-1 text-[11px] border cursor-pointer transition-all ${
+                        projectFilter === f.id
+                          ? "bg-neutral-900 text-white border-neutral-900 font-medium"
+                          : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-neutral-400">
+                  Klik ikon <strong>(i)</strong> di judul kolom untuk melihat
+                  SOP tiap fase
+                </span>
+              </div>
             </div>
 
             {projectsLoading ? (
               <div className="text-center py-12 text-neutral-400 text-sm">
                 Memuat data proyek...
               </div>
+            ) : projectViewMode === "kanban" ? (
+              /* PAPAN KANBAN HORIZONTAL 7 KOLOM ALA CICLE */
+              <div className="flex gap-4 overflow-x-auto pb-6 items-start">
+                {WORKFLOW_PHASES.map((phase, phaseIdx) => {
+                  const phaseProjects = filteredProjectsList.filter(
+                    (p) => inferWorkflowPhase(p) === phase.id
+                  );
+                  const isDragTarget = dragOverPhase === phase.id;
+                  const isInfoOpen = openPhaseInfoId === phase.id;
+
+                  return (
+                    <div
+                      key={phase.id}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverPhase !== phase.id) {
+                          setDragOverPhase(phase.id);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverPhase === phase.id) {
+                          setDragOverPhase(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverPhase(null);
+                        if (draggedProjectId) {
+                          void handleMoveProjectPhase(
+                            draggedProjectId,
+                            phase.id
+                          );
+                          setDraggedProjectId(null);
+                        }
+                      }}
+                      className={`w-[305px] sm:w-[320px] shrink-0 rounded-md border flex flex-col max-h-[74vh] transition-all ${
+                        isDragTarget
+                          ? "bg-neutral-200/80 border-neutral-900 border-dashed ring-2 ring-neutral-900/15"
+                          : "bg-neutral-100/90 border-neutral-200"
+                      }`}
+                    >
+                      {/* HEADER KOLOM */}
+                      <div className="p-3.5 border-b border-neutral-200/80 bg-neutral-100 rounded-t-md space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              style={{ backgroundColor: phase.dotColor }}
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                            />
+                            <h4 className="text-xs font-bold text-neutral-900 truncate">
+                              {phase.step}. {phase.title}
+                            </h4>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-neutral-300 text-neutral-700 shrink-0">
+                              {phaseProjects.length}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            title="Lihat rincian lingkup kerja fase ini"
+                            onClick={() =>
+                              setOpenPhaseInfoId(isInfoOpen ? null : phase.id)
+                            }
+                            className={`p-1 rounded cursor-pointer shrink-0 ${
+                              isInfoOpen
+                                ? "bg-neutral-900 text-white"
+                                : "text-neutral-400 hover:text-neutral-900 hover:bg-neutral-200"
+                            }`}
+                          >
+                            <Info size={14} />
+                          </button>
+                        </div>
+                        <p className="text-[10px] uppercase tracking-wider text-neutral-500 pl-4">
+                          {phase.duration}
+                        </p>
+
+                        {/* POPOVER RINGKASAN SOP FASE */}
+                        {isInfoOpen && (
+                          <div className="mt-2 p-2.5 bg-white border border-neutral-300 text-[11px] text-neutral-600 space-y-1 shadow-sm">
+                            <p className="font-semibold text-neutral-900 text-[10px] uppercase tracking-wider">
+                              Deliverables Fase {phase.step}:
+                            </p>
+                            <ul className="list-disc pl-3.5 space-y-1 leading-snug">
+                              {phase.deliverables.map((d, i) => (
+                                <li key={i}>{d}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* ISI KARTU PROYEK DI KOLOM */}
+                      <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
+                        {phaseProjects.length === 0 ? (
+                          <div className="py-8 px-3 text-center text-[11px] text-neutral-400 border border-dashed border-neutral-300/80 rounded bg-white/40">
+                            Belum ada proyek di fase ini
+                          </div>
+                        ) : (
+                          phaseProjects.map((project) => {
+                            const msgCount = assistanceCounts[project.id] || 0;
+                            const assignedList: string[] = Array.isArray(
+                              project.assignedEmails
+                            )
+                              ? project.assignedEmails.map((em: string) =>
+                                  (em || "").toLowerCase()
+                                )
+                              : [];
+                            const canMove =
+                              isPrincipal ||
+                              assignedList.length === 0 ||
+                              assignedList.indexOf(currentEmailLower) !== -1;
+
+                            const tasksArr = Array.isArray(project.tasks)
+                              ? project.tasks
+                              : [];
+                            const doneCount = tasksArr.filter(
+                              (t: any) => t.status === "done"
+                            ).length;
+                            const teamMembers = (project.team || "Tim Studio")
+                              .split(/[,&]+/)
+                              .map((s: string) => s.trim())
+                              .filter((s: string) => s !== "");
+
+                            const prevPhase =
+                              phaseIdx > 0
+                                ? WORKFLOW_PHASES[phaseIdx - 1]
+                                : null;
+                            const nextPhase =
+                              phaseIdx < WORKFLOW_PHASES.length - 1
+                                ? WORKFLOW_PHASES[phaseIdx + 1]
+                                : null;
+
+                            return (
+                              <div
+                                key={project.id}
+                                draggable={canMove}
+                                onDragStart={() =>
+                                  setDraggedProjectId(project.id)
+                                }
+                                onDragEnd={() => {
+                                  setDraggedProjectId(null);
+                                  setDragOverPhase(null);
+                                }}
+                                className={`bg-white border border-neutral-200 rounded-md p-3.5 shadow-sm hover:shadow-md transition-all space-y-2.5 ${
+                                  canMove ? "cursor-grab active:cursor-grabbing" : ""
+                                } ${
+                                  draggedProjectId === project.id
+                                    ? "opacity-45 border-dashed border-neutral-900"
+                                    : ""
+                                }`}
+                              >
+                                {/* Baris Tag Paket & Pantau */}
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 bg-neutral-900 text-white font-semibold rounded-sm">
+                                    {project.packageLabel || project.category}
+                                  </span>
+                                  {!canMove && (
+                                    <span className="text-[9px] px-1.5 py-0.5 bg-sky-50 border border-sky-200 text-sky-800 inline-flex items-center gap-0.5 rounded-sm">
+                                      <Eye size={10} /> Pantau
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Judul Proyek */}
+                                <div
+                                  onClick={() =>
+                                    setAssistanceProjectId(project.id)
+                                  }
+                                  className="cursor-pointer group"
+                                >
+                                  <h5 className="text-sm font-semibold text-neutral-900 group-hover:underline leading-snug">
+                                    {project.name}
+                                  </h5>
+                                  {project.desc && (
+                                    <p className="text-[11px] text-neutral-500 mt-1 line-clamp-2">
+                                      {project.desc}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {/* Progress Bar & Indikator ala Cicle */}
+                                <div className="space-y-1.5">
+                                  <div className="flex justify-between items-center text-[10px]">
+                                    <span className="text-neutral-600 truncate pr-2">
+                                      {project.status}
+                                    </span>
+                                    <span className="font-bold text-neutral-900 shrink-0">
+                                      {project.progress || 0}%
+                                    </span>
+                                  </div>
+                                  <div className="w-full bg-neutral-200 h-1.5 rounded-full overflow-hidden">
+                                    <div
+                                      style={{
+                                        width: `${project.progress || 0}%`,
+                                        backgroundColor: phase.dotColor,
+                                      }}
+                                      className="h-full transition-all duration-500"
+                                    />
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] text-neutral-500">
+                                    {tasksArr.length > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-neutral-100 rounded text-neutral-700 font-medium">
+                                        <CheckCircle2
+                                          size={11}
+                                          className="text-emerald-600"
+                                        />
+                                        {doneCount}/{tasksArr.length}
+                                      </span>
+                                    )}
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-neutral-100 rounded text-neutral-700">
+                                      <MessageSquare size={11} /> {msgCount}
+                                    </span>
+                                    {typeof project.maxRevisions ===
+                                      "number" && (
+                                      <span className="px-1.5 py-0.5 bg-neutral-100 rounded text-neutral-700">
+                                        Rev {project.revisionsUsed || 0}/
+                                        {project.maxRevisions}x
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Avatar Inisial Tim & Tombol Pindah Tahap */}
+                                <div className="flex items-center justify-between pt-2 border-t border-neutral-100">
+                                  <div
+                                    className="flex items-center -space-x-1.5"
+                                    title={`Tim: ${project.team}`}
+                                  >
+                                    {teamMembers
+                                      .slice(0, 4)
+                                      .map((memberName: string, i: number) => (
+                                        <span
+                                          key={i}
+                                          className="w-6 h-6 rounded-full bg-neutral-800 text-white text-[9px] font-semibold flex items-center justify-center border-2 border-white"
+                                        >
+                                          {getInitials(memberName)}
+                                        </span>
+                                      ))}
+                                    {teamMembers.length > 4 && (
+                                      <span className="w-6 h-6 rounded-full bg-neutral-200 text-neutral-700 text-[9px] font-semibold flex items-center justify-center border-2 border-white">
+                                        +{teamMembers.length - 4}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {canMove && (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={!prevPhase}
+                                        title={
+                                          prevPhase
+                                            ? `Mundur ke ${prevPhase.title}`
+                                            : "Tahap paling awal"
+                                        }
+                                        onClick={() =>
+                                          prevPhase &&
+                                          handleMoveProjectPhase(
+                                            project.id,
+                                            prevPhase.id
+                                          )
+                                        }
+                                        className="p-1 border border-neutral-200 hover:bg-neutral-100 text-neutral-600 rounded cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed"
+                                      >
+                                        <ChevronLeft size={13} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!nextPhase}
+                                        title={
+                                          nextPhase
+                                            ? `Lanjut ke ${nextPhase.title}`
+                                            : "Sudah Finish / Done"
+                                        }
+                                        onClick={() =>
+                                          nextPhase &&
+                                          handleMoveProjectPhase(
+                                            project.id,
+                                            nextPhase.id
+                                          )
+                                        }
+                                        className="p-1 border border-neutral-200 hover:bg-neutral-900 hover:text-white text-neutral-700 rounded cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed"
+                                      >
+                                        <ChevronRight size={13} />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Aksi Cepat: Chat, Whiteboard, Drive */}
+                                <div className="flex items-center gap-1.5 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAssistanceProjectId(project.id)
+                                    }
+                                    className="flex-1 bg-neutral-900 hover:bg-neutral-800 text-white py-1.5 px-2 text-[10px] uppercase tracking-wider font-medium inline-flex items-center justify-center gap-1 cursor-pointer rounded-sm"
+                                  >
+                                    <MessageSquare size={12} /> Chat & Progres
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setWhiteboardProjectId(project.id)
+                                    }
+                                    title="Buka Whiteboard"
+                                    className="border border-neutral-300 hover:bg-neutral-100 text-neutral-800 py-1.5 px-2 text-[10px] uppercase tracking-wider font-medium inline-flex items-center gap-1 cursor-pointer rounded-sm"
+                                  >
+                                    <PenTool size={12} /> Board
+                                  </button>
+                                  <a
+                                    href={project.driveLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Buka Google Drive"
+                                    className="border border-neutral-300 hover:bg-neutral-100 text-neutral-700 p-1.5 inline-flex items-center justify-center rounded-sm"
+                                  >
+                                    <ExternalLink size={12} />
+                                  </a>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      {/* TOMBOL TAMBAH PROYEK DI BAWAH KOLOM (KHUSUS PRINCIPAL) */}
+                      {isPrincipal && (
+                        <div className="p-2.5 border-t border-neutral-200/70">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewProjPhase(phase.id);
+                              setQuickAddPhaseModal(phase.id);
+                            }}
+                            className="w-full py-1.5 px-2 text-left text-xs text-neutral-500 hover:text-neutral-900 hover:bg-white rounded inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Plus size={14} /> Tambah Proyek
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
+              /* TAMPILAN GRID KLASIK */
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {projectsList.map((project) => {
+                {filteredProjectsList.map((project) => {
                   const msgCount = assistanceCounts[project.id] || 0;
+                  const phaseDef = getWorkflowPhaseDef(
+                    inferWorkflowPhase(project)
+                  );
+                  const assignedList: string[] = Array.isArray(
+                    project.assignedEmails
+                  )
+                    ? project.assignedEmails.map((em: string) =>
+                        (em || "").toLowerCase()
+                      )
+                    : [];
+                  const isMineOrOpen =
+                    isPrincipal ||
+                    assignedList.length === 0 ||
+                    assignedList.indexOf(currentEmailLower) !== -1;
+
                   return (
                     <div
                       key={project.id}
                       className="bg-white p-6 border border-neutral-200 flex flex-col justify-between"
                     >
                       <div>
-                        <div className="flex justify-between items-start mb-3">
+                        <div className="flex justify-between items-start gap-2 mb-3">
                           <div>
-                            <span className="text-[10px] uppercase tracking-wider text-neutral-400">
-                              {project.category}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-neutral-900 text-white font-medium">
+                                {project.packageLabel || project.category}
+                              </span>
+                              <span
+                                className={`text-[10px] uppercase tracking-wider px-2 py-0.5 border font-semibold ${phaseDef.badgeClass}`}
+                              >
+                                {phaseDef.step} • {phaseDef.shortTitle}
+                              </span>
+                              {!isMineOrOpen && (
+                                <span className="text-[10px] px-1.5 py-0.5 bg-sky-50 border border-sky-200 text-sky-800 inline-flex items-center gap-1">
+                                  <Eye size={10} /> Pantau
+                                </span>
+                              )}
+                            </div>
                             <h3 className="text-lg font-medium text-neutral-900 mt-1">
                               {project.name}
                             </h3>
                           </div>
-                          <Building className="text-neutral-300" size={20} />
+                          <Building
+                            className="text-neutral-300 shrink-0"
+                            size={20}
+                          />
                         </div>
                         <p className="text-xs text-neutral-500 mb-4">
                           {project.desc}
@@ -2178,7 +2820,7 @@ export default function App() {
 
                         <div className="mb-4">
                           <div className="flex justify-between text-xs text-neutral-600 mb-1">
-                            <span>Tahap: {project.status}</span>
+                            <span>Status: {project.status}</span>
                             <span className="font-semibold">
                               {project.progress}%
                             </span>
@@ -2200,7 +2842,7 @@ export default function App() {
                             className="inline-flex items-center gap-2 bg-neutral-900 hover:bg-neutral-800 text-white px-3.5 py-2 text-[11px] uppercase tracking-wider font-medium transition-all cursor-pointer"
                           >
                             <MessageSquare size={14} />
-                            Asistensi & Chat
+                            Chat & Progres
                             {msgCount > 0 && (
                               <span className="bg-white text-neutral-900 text-[10px] font-bold px-1.5 py-0.5 rounded-sm">
                                 {msgCount}
@@ -2238,8 +2880,11 @@ export default function App() {
               <h3 className="text-base font-semibold text-neutral-900 mb-4 flex items-center gap-2">
                 <PlusCircle size={18} /> Tambah Proyek Desain Baru (Internal)
               </h3>
-              <form onSubmit={handleAddProject} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <form
+                onSubmit={(e) => handleAddProject(e)}
+                className="space-y-4"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs text-neutral-600 mb-1">
                       Nama Proyek
@@ -2255,28 +2900,74 @@ export default function App() {
                   </div>
                   <div>
                     <label className="block text-xs text-neutral-600 mb-1">
-                      Kategori Layanan
+                      Jenis Paket Desain (Checklist % Otomatis)
                     </label>
                     <select
-                      value={newProjCategory}
-                      onChange={(e) => setNewProjCategory(e.target.value)}
+                      value={newProjPackage}
+                      onChange={(e) =>
+                        setNewProjPackage(e.target.value as PackageId)
+                      }
                       className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white"
                     >
-                      <option value="Desain Arsitektur & Interior">
-                        Desain Arsitektur & Interior
-                      </option>
-                      <option value="Desain Renovasi Arsitektur & Interior">
-                        Desain Renovasi
-                      </option>
-                      <option value="Desain Interior & Millwork">
-                        Desain Interior & Millwork
-                      </option>
-                      <option value="Konsep Arsitektur & Komersial">
-                        Konsep Arsitektur & Komersial
-                      </option>
+                      {PACKAGE_OPTIONS.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>
+                          {pkg.label} (Revisi {pkg.maxRevisions}x)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      Tahap Awal (Kolom Kanban)
+                    </label>
+                    <select
+                      value={newProjPhase}
+                      onChange={(e) =>
+                        setNewProjPhase(e.target.value as WorkflowPhaseId)
+                      }
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white"
+                    >
+                      {WORKFLOW_PHASES.map((ph) => (
+                        <option key={ph.id} value={ph.id}>
+                          {ph.step} — {ph.title}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
+
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1.5">
+                    Pilih Anggota Pemegang Proyek (Anggota lain otomatis Mode
+                    Pantau)
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                    {combinedTeamList.map((member) => {
+                      const lower = member.email.toLowerCase();
+                      const checked =
+                        newProjAssignedEmails.indexOf(lower) !== -1;
+                      return (
+                        <label
+                          key={member.email}
+                          className={`flex items-center gap-2 px-3 py-2 border text-xs cursor-pointer ${
+                            checked
+                              ? "bg-neutral-900 text-white border-neutral-900"
+                              : "bg-neutral-50 text-neutral-800 border-neutral-200 hover:bg-neutral-100"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleNewProjEmail(member.email)}
+                            className="accent-emerald-500 cursor-pointer"
+                          />
+                          <span className="truncate">{member.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs text-neutral-600 mb-1">
                     Link Folder Google Drive (Internal)
@@ -2311,9 +3002,14 @@ export default function App() {
             </div>
 
             <div className="bg-white border border-neutral-200 p-6">
-              <h3 className="text-base font-semibold text-neutral-900 mb-4">
-                Update Progres & Status Proyek Aktif
+              <h3 className="text-base font-semibold text-neutral-900 mb-1">
+                Update Cepat Fase, Progres & Status Proyek Aktif
               </h3>
+              <p className="text-xs text-neutral-500 mb-4">
+                Untuk mengatur jenis paket dan anggota pemegang proyek lama,
+                buka <strong>Ruang Proyek → Chat & Progres → Paket & Tim</strong>
+                .
+              </p>
               <div className="space-y-4">
                 {projectsList.map((project) => (
                   <ProjectUpdateCard
@@ -2454,7 +3150,7 @@ export default function App() {
                           {rep.date} • {rep.timestamp}
                         </span>
                       </div>
-                      <p className="text-xs text-neutral-600 mt-2 bg-neutral-50 p-3 border border-neutral-200">
+                      <p className="text-xs text-neutral-600 mt-2 bg-neutral-50 p-3 border border-neutral-200 whitespace-pre-wrap">
                         {rep.description}
                       </p>
                     </div>
@@ -2484,15 +3180,153 @@ export default function App() {
         )}
       </main>
 
-      {/* MODAL ASISTENSI & CHAT PER PROYEK */}
+      {/* MODAL TAMBAH PROYEK CEPAT DARI KOLOM KANBAN (KHUSUS PRINCIPAL) */}
+      {quickAddPhaseModal && isPrincipal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-300 w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
+              <div>
+                <span className="text-[10px] uppercase tracking-wider text-neutral-400">
+                  Tambah ke Kolom Kanban
+                </span>
+                <h4 className="text-sm font-semibold text-neutral-900">
+                  {getWorkflowPhaseDef(quickAddPhaseModal).step}.{" "}
+                  {getWorkflowPhaseDef(quickAddPhaseModal).title}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickAddPhaseModal(null)}
+                className="text-neutral-400 hover:text-neutral-900 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => handleAddProject(e, quickAddPhaseModal)}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1">
+                  Nama Proyek
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newProjName}
+                  onChange={(e) => setNewProjName(e.target.value)}
+                  placeholder="Contoh: Sanama+ Sudirman"
+                  className="w-full px-3.5 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1">
+                  Jenis Paket Desain
+                </label>
+                <select
+                  value={newProjPackage}
+                  onChange={(e) =>
+                    setNewProjPackage(e.target.value as PackageId)
+                  }
+                  className="w-full px-3.5 py-2 border border-neutral-300 text-sm bg-white focus:outline-none focus:border-neutral-900"
+                >
+                  {PACKAGE_OPTIONS.map((pkg) => (
+                    <option key={pkg.id} value={pkg.id}>
+                      {pkg.label} (Revisi {pkg.maxRevisions}x)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1.5">
+                  Pemegang Proyek
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
+                  {combinedTeamList.map((member) => {
+                    const lower = member.email.toLowerCase();
+                    const checked =
+                      newProjAssignedEmails.indexOf(lower) !== -1;
+                    return (
+                      <label
+                        key={member.email}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 border text-xs cursor-pointer ${
+                          checked
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-neutral-50 text-neutral-800 border-neutral-200"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleNewProjEmail(member.email)}
+                          className="accent-emerald-500 cursor-pointer"
+                        />
+                        <span className="truncate">{member.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1">
+                  Link Folder Google Drive
+                </label>
+                <input
+                  type="url"
+                  value={newProjDrive}
+                  onChange={(e) => setNewProjDrive(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  className="w-full px-3.5 py-2 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1">
+                  Deskripsi Singkat
+                </label>
+                <input
+                  type="text"
+                  value={newProjDesc}
+                  onChange={(e) => setNewProjDesc(e.target.value)}
+                  placeholder="Renovasi interior & fasad..."
+                  className="w-full px-3.5 py-2 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickAddPhaseModal(null)}
+                  className="px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs uppercase tracking-wider bg-neutral-900 hover:bg-neutral-800 text-white font-semibold cursor-pointer"
+                >
+                  Simpan Proyek
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HUB PROYEK: CHAT WA (FOTO/VIDEO) + FASE & PROGRES PAKET OTOMATIS */}
       {activeAssistanceProject && (
-        <ProjectAssistanceModal
+        <ProjectHubModal
           project={activeAssistanceProject}
           currentUser={currentUser}
           senderName={reportName || currentUser?.email || "Anggota Studio"}
           isPrincipal={isPrincipal}
+          teamList={combinedTeamList}
           onClose={() => setAssistanceProjectId(null)}
-          onUpdateProject={handleUpdateProject}
+          onRefreshProjects={fetchProjects}
         />
       )}
 
@@ -2510,437 +3344,6 @@ export default function App() {
   );
 }
 
-// ============================================================================
-// KOMPONEN MODAL ASISTENSI & CHAT REAL-TIME PER PROYEK
-// ============================================================================
-function ProjectAssistanceModal({
-  project,
-  currentUser,
-  senderName,
-  isPrincipal,
-  onClose,
-  onUpdateProject,
-}: {
-  project: any;
-  currentUser: any;
-  senderName: string;
-  isPrincipal: boolean;
-  onClose: () => void;
-  onUpdateProject: (
-    id: string,
-    progress: number,
-    status: string
-  ) => Promise<void>;
-}) {
-  const [messages, setMessages] = useState<any[]>([]);
-  const [loadingChat, setLoadingChat] = useState(true);
-  const [messageText, setMessageText] = useState("");
-  const [stageTag, setStageTag] = useState("Progress");
-  const [attachLink, setAttachLink] = useState("");
-  const [showLinkInput, setShowLinkInput] = useState(false);
-  const [sending, setSending] = useState(false);
-
-  // Quick update tahap & progres khusus Principal di dalam ruang asistensi
-  const [showQuickUpdate, setShowQuickUpdate] = useState(false);
-  const [editStatus, setEditStatus] = useState(project.status || "");
-  const [editProgress, setEditProgress] = useState(project.progress || 0);
-  const [savingStage, setSavingStage] = useState(false);
-
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setEditStatus(project.status || "");
-    setEditProgress(project.progress || 0);
-  }, [project.status, project.progress]);
-
-  useEffect(() => {
-    setLoadingChat(true);
-    const q = query(
-      collection(db, "project_assistance"),
-      where("projectId", "==", project.id)
-    );
-    const unsub = onSnapshot(
-      q,
-      (snapshot) => {
-        const list: any[] = [];
-        snapshot.forEach((d) => {
-          list.push({ id: d.id, ...d.data() });
-        });
-        list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
-        setMessages(list);
-        setLoadingChat(false);
-      },
-      (error) => {
-        console.error("Gagal memuat chat asistensi:", error);
-        setLoadingChat(false);
-      }
-    );
-    return () => unsub();
-  }, [project.id]);
-
-  useEffect(() => {
-    if (chatEndRef.current) {
-      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages.length]);
-
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!messageText.trim()) return;
-    try {
-      setSending(true);
-      const now = new Date();
-      await addDoc(collection(db, "project_assistance"), {
-        projectId: project.id,
-        projectName: project.name,
-        senderEmail: (currentUser?.email || "").toLowerCase(),
-        senderName,
-        senderRole: isPrincipal ? "Principal" : "Tim Studio",
-        stageTag,
-        text: messageText.trim(),
-        link: attachLink.trim(),
-        dateStr: now.toLocaleDateString("id-ID", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        }),
-        timeStr: now.toLocaleTimeString("id-ID", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        createdAtMs: now.getTime(),
-        createdAt: serverTimestamp(),
-      });
-      setMessageText("");
-      setAttachLink("");
-      setShowLinkInput(false);
-    } catch (error) {
-      console.error("Gagal mengirim pesan asistensi:", error);
-      alert("Gagal mengirim pesan asistensi. Coba lagi.");
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleDeleteMessage = async (msgId: string) => {
-    if (!window.confirm("Hapus catatan asistensi ini?")) return;
-    try {
-      await deleteDoc(doc(db, "project_assistance", msgId));
-    } catch (error) {
-      console.error("Gagal menghapus pesan:", error);
-    }
-  };
-
-  const handleQuickSaveStage = async () => {
-    try {
-      setSavingStage(true);
-      await onUpdateProject(project.id, editProgress, editStatus);
-      setShowQuickUpdate(false);
-    } finally {
-      setSavingStage(false);
-    }
-  };
-
-  const tagStyle = (tag: string) => {
-    if (tag === "Revisi") return "bg-rose-100 text-rose-800 border-rose-200";
-    if (tag === "ACC / Final")
-      return "bg-emerald-100 text-emerald-800 border-emerald-200";
-    if (tag === "DED / Gambar Kerja")
-      return "bg-amber-100 text-amber-800 border-amber-200";
-    if (tag === "3D Visual") return "bg-sky-100 text-sky-800 border-sky-200";
-    return "bg-neutral-200 text-neutral-800 border-neutral-300";
-  };
-
-  const myEmail = (currentUser?.email || "").toLowerCase();
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-2 md:p-6">
-      <div className="bg-white border border-neutral-300 w-full max-w-3xl h-[90vh] flex flex-col shadow-xl">
-        {/* HEADER MODAL & INFO TAHAP PROYEK */}
-        <div className="p-5 border-b border-neutral-200 bg-neutral-50 space-y-3 shrink-0">
-          <div className="flex justify-between items-start gap-3">
-            <div>
-              <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-                Ruang Asistensi Proyek • {project.category}
-              </span>
-              <h3 className="text-lg font-semibold text-neutral-900 mt-0.5">
-                {project.name}
-              </h3>
-              <p className="text-xs text-neutral-500 mt-0.5">
-                Tim: {project.team}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={project.driveLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[10px] uppercase tracking-wider px-2.5 py-1.5 border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100 inline-flex items-center gap-1"
-              >
-                Drive <ExternalLink size={12} />
-              </a>
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 text-neutral-500 hover:text-neutral-900 cursor-pointer"
-              >
-                <X size={20} />
-              </button>
-            </div>
-          </div>
-
-          {/* BAR TAHAP & PROGRES YANG TERLIHAT SEMUA ANGGOTA */}
-          <div className="bg-white border border-neutral-200 p-3 space-y-2">
-            <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
-              <span className="text-neutral-700">
-                Tahap Saat Ini:{" "}
-                <strong className="text-neutral-900">{project.status}</strong>
-              </span>
-              <div className="flex items-center gap-3">
-                <span className="font-semibold text-neutral-900">
-                  {project.progress}%
-                </span>
-                {isPrincipal && (
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickUpdate(!showQuickUpdate)}
-                    className="text-[10px] uppercase tracking-wider text-neutral-600 hover:text-neutral-900 underline cursor-pointer"
-                  >
-                    {showQuickUpdate ? "Tutup Edit" : "Update Tahap"}
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="w-full bg-neutral-200 h-1.5 overflow-hidden">
-              <div
-                className="bg-neutral-900 h-full transition-all duration-500"
-                style={{ width: `${project.progress}%` }}
-              />
-            </div>
-
-            {isPrincipal && showQuickUpdate && (
-              <div className="pt-3 mt-2 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                <div className="sm:col-span-5">
-                  <label className="block text-[10px] uppercase tracking-wider text-neutral-500 mb-1">
-                    Status Tahap
-                  </label>
-                  <input
-                    type="text"
-                    value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <label className="block text-[10px] uppercase tracking-wider text-neutral-500 mb-1">
-                    Progres ({editProgress}%)
-                  </label>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={editProgress}
-                    onChange={(e) => setEditProgress(Number(e.target.value))}
-                    className="w-full accent-neutral-900 cursor-pointer"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <button
-                    type="button"
-                    onClick={handleQuickSaveStage}
-                    disabled={savingStage}
-                    className="w-full bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 text-[10px] uppercase tracking-wider cursor-pointer disabled:opacity-50"
-                  >
-                    {savingStage ? "Menyimpan..." : "Simpan"}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* DAFTAR CHAT ASISTENSI */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-neutral-100/60">
-          {loadingChat ? (
-            <div className="text-center py-12 text-xs text-neutral-400">
-              Memuat riwayat asistensi...
-            </div>
-          ) : messages.length === 0 ? (
-            <div className="text-center py-14 text-xs text-neutral-400 space-y-1">
-              <MessageSquare
-                size={24}
-                className="mx-auto text-neutral-300 mb-2"
-              />
-              <p>Belum ada catatan asistensi pada proyek ini.</p>
-              <p>
-                Mulai tulis progres, pertanyaan revisi, atau arahan desain di
-                bawah.
-              </p>
-            </div>
-          ) : (
-            messages.map((msg) => {
-              const isMine = msg.senderEmail === myEmail;
-              const isMsgPrincipal = msg.senderRole === "Principal";
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${
-                    isMine ? "items-end" : "items-start"
-                  }`}
-                >
-                  <div
-                    className={`max-w-[88%] sm:max-w-[78%] border p-3.5 space-y-2 ${
-                      isMine
-                        ? "bg-neutral-900 text-white border-neutral-900"
-                        : "bg-white text-neutral-900 border-neutral-200"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-semibold">{msg.senderName}</span>
-                        {isMsgPrincipal && (
-                          <span
-                            className={`px-1.5 py-0.5 uppercase tracking-wider text-[9px] ${
-                              isMine
-                                ? "bg-white/20 text-white"
-                                : "bg-neutral-900 text-white"
-                            }`}
-                          >
-                            Principal
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        className={`px-1.5 py-0.5 border text-[9px] uppercase tracking-wider font-medium ${tagStyle(
-                          msg.stageTag || "Progress"
-                        )}`}
-                      >
-                        {msg.stageTag || "Progress"}
-                      </span>
-                    </div>
-
-                    <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">
-                      {msg.text}
-                    </p>
-
-                    {msg.link && (
-                      <a
-                        href={msg.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`inline-flex items-center gap-1.5 text-[11px] underline break-all ${
-                          isMine
-                            ? "text-neutral-200 hover:text-white"
-                            : "text-neutral-700 hover:text-neutral-900"
-                        }`}
-                      >
-                        <Link2 size={12} className="shrink-0" /> Buka Lampiran /
-                        Referensi
-                      </a>
-                    )}
-
-                    <div
-                      className={`flex items-center justify-between gap-4 pt-1 text-[10px] ${
-                        isMine ? "text-neutral-400" : "text-neutral-400"
-                      }`}
-                    >
-                      <span>
-                        {msg.dateStr} • {msg.timeStr}
-                      </span>
-                      {(isMine || isPrincipal) && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMessage(msg.id)}
-                          title="Hapus pesan"
-                          className={`hover:text-rose-500 cursor-pointer ${
-                            isMine ? "text-neutral-400" : "text-neutral-400"
-                          }`}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-          <div ref={chatEndRef} />
-        </div>
-
-        {/* FORM KIRIM PESAN ASISTENSI */}
-        <form
-          onSubmit={handleSendMessage}
-          className="p-4 border-t border-neutral-200 bg-white space-y-2.5 shrink-0"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={stageTag}
-              onChange={(e) => setStageTag(e.target.value)}
-              className="px-2.5 py-1.5 border border-neutral-300 text-xs bg-neutral-50 focus:outline-none focus:border-neutral-900"
-            >
-              <option value="Progress">Label: Progress</option>
-              <option value="Konsep">Label: Konsep</option>
-              <option value="DED / Gambar Kerja">
-                Label: DED / Gambar Kerja
-              </option>
-              <option value="3D Visual">Label: 3D Visual</option>
-              <option value="Revisi">Label: Revisi</option>
-              <option value="ACC / Final">Label: ACC / Final</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => setShowLinkInput(!showLinkInput)}
-              className={`px-2.5 py-1.5 border text-xs inline-flex items-center gap-1 cursor-pointer ${
-                showLinkInput || attachLink
-                  ? "bg-neutral-900 text-white border-neutral-900"
-                  : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
-              }`}
-            >
-              <Link2 size={13} />{" "}
-              {attachLink ? "Link Terlampir" : "Lampirkan Link Drive / Foto"}
-            </button>
-          </div>
-
-          {showLinkInput && (
-            <input
-              type="url"
-              value={attachLink}
-              onChange={(e) => setAttachLink(e.target.value)}
-              placeholder="Tempel link gambar / folder Drive (https://...)"
-              className="w-full px-3 py-2 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
-            />
-          )}
-
-          <div className="flex gap-2">
-            <textarea
-              rows={2}
-              required
-              value={messageText}
-              onChange={(e) => setMessageText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSendMessage(e as any);
-                }
-              }}
-              placeholder="Tulis catatan asistensi, progres tahap desain, atau revisi... (Enter untuk kirim)"
-              className="flex-1 px-3.5 py-2 border border-neutral-300 text-xs sm:text-sm focus:outline-none focus:border-neutral-900 resize-none"
-            />
-            <button
-              type="submit"
-              disabled={sending || !messageText.trim()}
-              className="bg-neutral-900 hover:bg-neutral-800 text-white px-4 py-2 text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 self-stretch"
-            >
-              <Send size={14} /> {sending ? "..." : "Kirim"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 function ProjectUpdateCard({
   project,
   onUpdate,
@@ -2948,35 +3351,56 @@ function ProjectUpdateCard({
   project: any;
   onUpdate: any;
 }) {
+  const [phase, setPhase] = useState<WorkflowPhaseId>(
+    inferWorkflowPhase(project)
+  );
   const [status, setStatus] = useState(project.status);
   const [progress, setProgress] = useState(project.progress);
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
     setSaving(true);
-    await onUpdate(project.id, progress, status);
+    await onUpdate(project.id, progress, status, phase);
     setSaving(false);
   };
 
   return (
     <div className="p-4 border border-neutral-200 bg-neutral-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-      <div className="w-full md:w-1/3">
+      <div className="w-full md:w-1/4">
         <h4 className="font-medium text-sm text-neutral-900">{project.name}</h4>
-        <p className="text-xs text-neutral-500">{project.category}</p>
+        <p className="text-xs text-neutral-500">
+          {project.packageLabel || project.category}
+        </p>
       </div>
-      <div className="w-full md:w-1/3 space-y-2">
+      <div className="w-full md:w-2/4 grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-[10px] uppercase tracking-wider text-neutral-500">
+          <label className="block text-[10px] uppercase tracking-wider text-neutral-500 mb-1">
+            Fase Kanban
+          </label>
+          <select
+            value={phase}
+            onChange={(e) => setPhase(e.target.value as WorkflowPhaseId)}
+            className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 text-xs text-neutral-900"
+          >
+            {WORKFLOW_PHASES.map((ph) => (
+              <option key={ph.id} value={ph.id}>
+                {ph.step} — {ph.shortTitle}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[10px] uppercase tracking-wider text-neutral-500 mb-1">
             Status Tahap
           </label>
           <input
             type="text"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="w-full px-3 py-1.5 bg-white border border-neutral-300 text-xs text-neutral-900"
+            className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 text-xs text-neutral-900"
           />
         </div>
-        <div>
+        <div className="sm:col-span-2">
           <label className="block text-[10px] uppercase tracking-wider text-neutral-500">
             Progres ({progress}%)
           </label>
