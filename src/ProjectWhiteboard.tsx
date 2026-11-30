@@ -478,7 +478,8 @@ export default function ProjectWhiteboard({
   // COPY-PASTE FOTO LANGSUNG (CTRL+V) DARI WEBSITE LAIN / SCREENSHOT / PC
   // ============================================================================
   useEffect(() => {
-    const handleGlobalPaste = async (e: ClipboardEvent) => {
+    const handleGlobalPaste: EventListener = (event: Event) => {
+      const e = event as ClipboardEvent;
       const activeEl = document.activeElement;
       const isTyping =
         activeEl &&
@@ -505,7 +506,7 @@ export default function ProjectWhiteboard({
 
       if (pastedFiles.length > 0) {
         e.preventDefault();
-        await handleImageFiles(pastedFiles);
+        void handleImageFiles(pastedFiles);
         return;
       }
 
@@ -517,16 +518,13 @@ export default function ProjectWhiteboard({
           e.preventDefault();
           const url = convertDriveLink(imgMatch[1]);
           showToast("Menempel foto dari website...");
-          try {
-            await saveImageToBoard(
-              url,
-              "Referensi Web",
-              getViewportCenterWorld()
-            );
-            showToast("Foto dari website berhasil ditempel!");
-          } catch (err) {
-            console.error("Gagal menempel foto web:", err);
-          }
+          void saveImageToBoard(
+            url,
+            "Referensi Web",
+            getViewportCenterWorld()
+          )
+            .then(() => showToast("Foto dari website berhasil ditempel!"))
+            .catch((err) => console.error("Gagal menempel foto web:", err));
           return;
         }
       }
@@ -545,16 +543,13 @@ export default function ProjectWhiteboard({
       ) {
         e.preventDefault();
         const url = convertDriveLink(textData);
-        try {
-          await saveImageToBoard(
-            url,
-            "Referensi Web",
-            getViewportCenterWorld()
-          );
-          showToast("Link foto berhasil ditempel!");
-        } catch (err) {
-          console.error("Gagal menempel link foto:", err);
-        }
+        void saveImageToBoard(
+          url,
+          "Referensi Web",
+          getViewportCenterWorld()
+        )
+          .then(() => showToast("Link foto berhasil ditempel!"))
+          .catch((err) => console.error("Gagal menempel link foto:", err));
       }
     };
 
