@@ -20,6 +20,9 @@ import {
   EyeOff,
   X,
   Plus,
+  Minus,
+  Crop,
+  RotateCcw,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -28,6 +31,7 @@ import {
   updateDoc,
   deleteDoc,
   doc,
+  setDoc,
   query,
   where,
   onSnapshot,
@@ -43,12 +47,20 @@ interface ProjectWhiteboardProps {
 }
 
 type ToolType = "select" | "pan" | "pen" | "eraser";
-type PaperSizeId = "a4" | "a3" | "f4" | "slide";
+type PaperSizeId = "a4" | "a3" | "a2" | "a1" | "f4" | "slide";
 type PaperOrientation = "landscape" | "portrait";
 
 interface Point {
   x: number;
   y: number;
+}
+
+interface ImageCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  aspect: number;
 }
 
 interface BoardItem {
@@ -64,12 +76,14 @@ interface BoardItem {
   color?: string;
   strokeWidth?: number;
   points?: Point[];
+  crop?: ImageCrop | null;
   authorName?: string;
   authorEmail?: string;
   createdAtMs?: number;
 }
 
 const GRID_SIZE = 24;
+const PAGE_GAP = 96;
 
 const STUDIO_LOGO_URL =
   "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
@@ -81,17 +95,56 @@ const PAPER_SIZES: {
     longMm: number;
     shortPx: number;
     longPx: number;
+    footerPx: number;
   };
 } = {
-  a4: { label: "A4", shortMm: 210, longMm: 297, shortPx: 794, longPx: 1123 },
-  a3: { label: "A3", shortMm: 297, longMm: 420, shortPx: 1123, longPx: 1587 },
-  f4: { label: "F4", shortMm: 216, longMm: 330, shortPx: 816, longPx: 1247 },
+  a4: {
+    label: "A4",
+    shortMm: 210,
+    longMm: 297,
+    shortPx: 794,
+    longPx: 1123,
+    footerPx: 48,
+  },
+  a3: {
+    label: "A3",
+    shortMm: 297,
+    longMm: 420,
+    shortPx: 1123,
+    longPx: 1587,
+    footerPx: 56,
+  },
+  a2: {
+    label: "A2",
+    shortMm: 420,
+    longMm: 594,
+    shortPx: 1587,
+    longPx: 2245,
+    footerPx: 72,
+  },
+  a1: {
+    label: "A1",
+    shortMm: 594,
+    longMm: 841,
+    shortPx: 2245,
+    longPx: 3179,
+    footerPx: 96,
+  },
+  f4: {
+    label: "F4",
+    shortMm: 216,
+    longMm: 330,
+    shortPx: 816,
+    longPx: 1247,
+    footerPx: 48,
+  },
   slide: {
     label: "16:9 Slide",
     shortMm: 190.5,
     longMm: 338.7,
     shortPx: 720,
     longPx: 1280,
+    footerPx: 48,
   },
 };
 
@@ -144,6 +197,22 @@ function escapeHtml(str: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+// Hitung kotak gambar yang proporsional saat foto dalam kondisi ter-crop
+function computeFittedCropBox(
+  boxW: number,
+  boxH: number,
+  aspect: number
+): { fitW: number; fitH: number } {
+  const safeAspect = aspect > 0 ? aspect : 1;
+  let fitW = boxW;
+  let fitH = boxW / safeAspect;
+  if (fitH > boxH) {
+    fitH = boxH;
+    fitW = boxH * safeAspect;
+  }
+  return { fitW: Math.max(10, fitW), fitH: Math.max(10, fitH) };
 }
 
 // Kompres gambar dari PC / Clipboard agar aman disimpan langsung di Firestore (< 500 KB)
@@ -241,17 +310,22 @@ export default function ProjectWhiteboard({
 
   // Navigasi Kanvas (Pan & Zoom)
   const [pan, setPan] = useState<Point>({ x: 80, y: 40 });
-  const [zoom, setZoom] = useState<number>(0.75);
+  const [zoom, setZoom] = useState<number>(0.65);
   const [tool, setTool] = useState<ToolType>("select");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  // Pengaturan Grid & Area Cetak PDF
+  // Pengaturan Grid, Multi-Lembar Kerja & Area Cetak PDF
   const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
   const [paperSize, setPaperSize] = useState<PaperSizeId>("a3");
   const [paperOrientation, setPaperOrientation] =
     useState<PaperOrientation>("landscape");
+  const [pageCount, setPageCount] = useState<number>(1);
+  const [activePageIndex, setActivePageIndex] = useState<number>(0);
   const [showPrintArea, setShowPrintArea] = useState<boolean>(true);
   const [includeStudioFooter, setIncludeStudioFooter] = useState<boolean>(true);
+
+  // Modal Crop Foto
+  const [cropTargetItem, setCropTargetItem] = useState<BoardItem | null>(null);
 
   // Status Drag File & Toast Notifikasi
   const [isDraggingExternal, setIsDraggingExternal] = useState(false);
@@ -296,13 +370,12 @@ export default function ProjectWhiteboard({
     [id: string]: Partial<BoardItem>;
   }>({});
 
-  // Ref terbaru untuk dipakai di event listener paste
   const panZoomRef = useRef({ pan, zoom, snapToGrid });
   useEffect(() => {
     panZoomRef.current = { pan, zoom, snapToGrid };
   }, [pan, zoom, snapToGrid]);
 
-  // Hitung dimensi kertas PDF saat ini (px & mm)
+  // Hitung dimensi kertas PDF & jarak antar lembar kerja (selalu tepat di grid 24px)
   const spec = PAPER_SIZES[paperSize];
   const paperW = paperOrientation === "landscape" ? spec.longPx : spec.shortPx;
   const paperH = paperOrientation === "landscape" ? spec.shortPx : spec.longPx;
@@ -310,7 +383,8 @@ export default function ProjectWhiteboard({
     paperOrientation === "landscape" ? spec.longMm : spec.shortMm;
   const paperHMm =
     paperOrientation === "landscape" ? spec.shortMm : spec.longMm;
-  const footerHeightPx = includeStudioFooter ? 48 : 0;
+  const footerHeightPx = includeStudioFooter ? spec.footerPx : 0;
+  const pageStride = Math.ceil((paperW + PAGE_GAP) / GRID_SIZE) * GRID_SIZE;
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -325,7 +399,58 @@ export default function ProjectWhiteboard({
   };
 
   // ============================================================================
-  // SINKRONISASI REAL-TIME FIRESTORE
+  // SINKRONISASI PENGATURAN KERTAS & JUMLAH LEMBAR PER PROYEK DI FIRESTORE
+  // ============================================================================
+  useEffect(() => {
+    const settingsRef = doc(db, "project_whiteboard_settings", project.id);
+    const unsub = onSnapshot(
+      settingsRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as any;
+          if (data.paperSize && PAPER_SIZES[data.paperSize as PaperSizeId]) {
+            setPaperSize(data.paperSize as PaperSizeId);
+          }
+          if (
+            data.paperOrientation === "landscape" ||
+            data.paperOrientation === "portrait"
+          ) {
+            setPaperOrientation(data.paperOrientation);
+          }
+          if (typeof data.pageCount === "number" && data.pageCount >= 1) {
+            setPageCount(Math.min(20, Math.max(1, data.pageCount)));
+          }
+        }
+      },
+      (err) => {
+        console.error("Gagal memuat pengaturan lembar whiteboard:", err);
+      }
+    );
+    return () => unsub();
+  }, [project.id]);
+
+  const saveBoardSettings = async (patch: {
+    paperSize?: PaperSizeId;
+    paperOrientation?: PaperOrientation;
+    pageCount?: number;
+  }) => {
+    try {
+      await setDoc(
+        doc(db, "project_whiteboard_settings", project.id),
+        {
+          projectId: project.id,
+          ...patch,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.error("Gagal menyimpan pengaturan lembar:", err);
+    }
+  };
+
+  // ============================================================================
+  // SINKRONISASI ITEM WHITEBOARD REAL-TIME FIRESTORE
   // ============================================================================
   useEffect(() => {
     setLoadingBoard(true);
@@ -352,29 +477,81 @@ export default function ProjectWhiteboard({
     return () => unsub();
   }, [project.id]);
 
-  // Paskan area kertas PDF ke tengah layar saat pertama dibuka
-  const fitPrintAreaToScreen = () => {
+  // Paskan lembar kerja tertentu ke tengah layar
+  const focusPage = (
+    pageIdx: number,
+    customPaperW = paperW,
+    customPaperH = paperH,
+    customStride = pageStride
+  ) => {
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const availW = Math.max(300, rect.width - 130);
-    const availH = Math.max(240, rect.height - 90);
+    const availW = Math.max(280, rect.width - 130);
+    const availH = Math.max(220, rect.height - 105);
     const fitZoom = Math.min(
       1.1,
-      Math.max(0.3, Math.min(availW / paperW, availH / paperH))
+      Math.max(0.12, Math.min(availW / customPaperW, availH / customPaperH))
     );
     const roundedZoom = Number(fitZoom.toFixed(2));
-    const centeredX = Math.round((rect.width - paperW * roundedZoom) / 2 + 24);
-    const centeredY = Math.round((rect.height - paperH * roundedZoom) / 2);
+    const pageLeft = pageIdx * customStride;
+    const centeredX = Math.round(
+      (rect.width - customPaperW * roundedZoom) / 2 + 24 - pageLeft * roundedZoom
+    );
+    const centeredY = Math.round(
+      (rect.height - customPaperH * roundedZoom) / 2
+    );
+    setActivePageIndex(pageIdx);
     setZoom(roundedZoom);
     setPan({ x: centeredX, y: centeredY });
   };
 
   useEffect(() => {
     const t = setTimeout(() => {
-      fitPrintAreaToScreen();
+      focusPage(Math.min(activePageIndex, Math.max(0, pageCount - 1)));
     }, 100);
     return () => clearTimeout(t);
   }, [paperSize, paperOrientation]);
+
+  const handleChangePaperSize = (nextSize: PaperSizeId) => {
+    setPaperSize(nextSize);
+    void saveBoardSettings({ paperSize: nextSize });
+  };
+
+  const handleChangeOrientation = (nextOrient: PaperOrientation) => {
+    setPaperOrientation(nextOrient);
+    void saveBoardSettings({ paperOrientation: nextOrient });
+  };
+
+  const handleAddPage = () => {
+    if (pageCount >= 20) {
+      showToast("Maksimal 20 lembar kerja dalam satu papan.");
+      return;
+    }
+    const nextCount = pageCount + 1;
+    setPageCount(nextCount);
+    void saveBoardSettings({ pageCount: nextCount });
+    setTimeout(() => {
+      focusPage(nextCount - 1);
+    }, 60);
+    showToast(`Lembar kerja ${nextCount} ditambahkan!`);
+  };
+
+  const handleRemoveLastPage = () => {
+    if (pageCount <= 1) return;
+    if (
+      !window.confirm(
+        `Hapus Lembar Kerja ke-${pageCount} dari area cetak PDF? (Foto/catatan di dalamnya tidak terhapus, hanya batas kertasnya yang dikurangi)`
+      )
+    )
+      return;
+    const nextCount = pageCount - 1;
+    setPageCount(nextCount);
+    void saveBoardSettings({ pageCount: nextCount });
+    if (activePageIndex >= nextCount) {
+      setTimeout(() => focusPage(nextCount - 1), 60);
+    }
+    showToast(`Jumlah lembar kerja menjadi ${nextCount}.`);
+  };
 
   const screenToWorld = (clientX: number, clientY: number): Point => {
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -424,6 +601,7 @@ export default function ProjectWhiteboard({
       height: snapVal(height, curSnap),
       content: srcUrl,
       title: title || "Referensi",
+      crop: null,
       authorName: senderName,
       authorEmail: (currentUser?.email || "").toLowerCase(),
       createdAtMs: Date.now(),
@@ -487,12 +665,11 @@ export default function ProjectWhiteboard({
           activeEl.tagName === "TEXTAREA" ||
           (activeEl as HTMLElement).isContentEditable);
 
-      if (isTyping) return;
+      if (isTyping || cropTargetItem) return;
 
       const clip = e.clipboardData;
       if (!clip) return;
 
-      // 1. Cek apakah clipboard berisi file gambar langsung (Copy Image / Screenshot)
       const pastedFiles: File[] = [];
       if (clip.items) {
         for (let i = 0; i < clip.items.length; i++) {
@@ -510,7 +687,6 @@ export default function ProjectWhiteboard({
         return;
       }
 
-      // 2. Cek apakah clipboard berisi tag <img src="..."> dari website lain
       const htmlData = clip.getData("text/html");
       if (htmlData) {
         const imgMatch = htmlData.match(/<img[^>]+src=["']([^"']+)["']/i);
@@ -518,18 +694,13 @@ export default function ProjectWhiteboard({
           e.preventDefault();
           const url = convertDriveLink(imgMatch[1]);
           showToast("Menempel foto dari website...");
-          void saveImageToBoard(
-            url,
-            "Referensi Web",
-            getViewportCenterWorld()
-          )
+          void saveImageToBoard(url, "Referensi Web", getViewportCenterWorld())
             .then(() => showToast("Foto dari website berhasil ditempel!"))
             .catch((err) => console.error("Gagal menempel foto web:", err));
           return;
         }
       }
 
-      // 3. Cek apakah clipboard berisi link URL gambar / Google Drive
       const textData = (clip.getData("text/plain") || "").trim();
       if (
         textData &&
@@ -543,11 +714,7 @@ export default function ProjectWhiteboard({
       ) {
         e.preventDefault();
         const url = convertDriveLink(textData);
-        void saveImageToBoard(
-          url,
-          "Referensi Web",
-          getViewportCenterWorld()
-        )
+        void saveImageToBoard(url, "Referensi Web", getViewportCenterWorld())
           .then(() => showToast("Link foto berhasil ditempel!"))
           .catch((err) => console.error("Gagal menempel link foto:", err));
       }
@@ -555,7 +722,7 @@ export default function ProjectWhiteboard({
 
     window.addEventListener("paste", handleGlobalPaste);
     return () => window.removeEventListener("paste", handleGlobalPaste);
-  }, [project.id, senderName, currentUser]);
+  }, [project.id, senderName, currentUser, cropTargetItem]);
 
   // ============================================================================
   // DRAG & DROP FOTO DARI GALERI PC ATAU TAB WEBSITE LAIN
@@ -585,7 +752,6 @@ export default function ProjectWhiteboard({
 
     const dropPos = screenToWorld(e.clientX, e.clientY);
 
-    // 1. Jika user menarik file foto langsung dari folder PC
     const droppedFiles = Array.from(e.dataTransfer.files || []).filter(
       (f) => f.type && f.type.indexOf("image/") === 0
     );
@@ -594,7 +760,6 @@ export default function ProjectWhiteboard({
       return;
     }
 
-    // 2. Jika user menarik foto langsung dari tab website lain
     const htmlData = e.dataTransfer.getData("text/html");
     if (htmlData) {
       const imgMatch = htmlData.match(/<img[^>]+src=["']([^"']+)["']/i);
@@ -619,7 +784,7 @@ export default function ProjectWhiteboard({
   };
 
   // ============================================================================
-  // AUTO-RAPIKAN SEMUA FOTO KE DALAM GRID RAPI DI AREA KERTAS PDF
+  // AUTO-RAPIKAN SEMUA FOTO KE DALAM GRID RAPI PER LEMBAR KERJA
   // ============================================================================
   const handleAutoArrangePhotosGrid = async () => {
     const photos = items.filter((i) => i.type === "image");
@@ -628,54 +793,81 @@ export default function ProjectWhiteboard({
       return;
     }
 
+    // Kelompokkan foto berdasarkan lembar kerja terdekatnya
+    const buckets: BoardItem[][] = [];
+    for (let p = 0; p < pageCount; p++) {
+      buckets.push([]);
+    }
+
+    photos.forEach((photo) => {
+      const centerX = photo.x + (photo.width || 336) / 2;
+      const idx = Math.max(
+        0,
+        Math.min(pageCount - 1, Math.floor((centerX + PAGE_GAP / 2) / pageStride))
+      );
+      buckets[idx].push(photo);
+    });
+
     const padX = 24;
     const padY = 24;
     const gap = 24;
     const usableW = paperW - padX * 2;
     const usableH = paperH - footerHeightPx - padY * 2;
 
-    let cols = 2;
-    if (photos.length === 1) {
-      cols = 1;
-    } else if (paperOrientation === "landscape") {
-      cols = photos.length <= 2 ? 2 : photos.length <= 6 ? 3 : 4;
-    } else {
-      cols = photos.length <= 4 ? 2 : 3;
-    }
+    const updates: Promise<void>[] = [];
 
-    const rows = Math.ceil(photos.length / cols);
-    const cellW = Math.max(
-      168,
-      Math.floor((usableW - gap * (cols - 1)) / cols)
-    );
-    const maxCellH = Math.floor((usableH - gap * (rows - 1)) / rows);
-    const cellH = Math.max(144, Math.min(Math.round(cellW * 0.78), maxCellH));
+    buckets.forEach((pagePhotos, pageIdx) => {
+      if (pagePhotos.length === 0) return;
 
-    showToast(`Merapikan ${photos.length} foto ke grid ${cols} kolom...`);
+      let cols = 2;
+      if (pagePhotos.length === 1) {
+        cols = 1;
+      } else if (paperOrientation === "landscape") {
+        cols = pagePhotos.length <= 2 ? 2 : pagePhotos.length <= 6 ? 3 : 4;
+      } else {
+        cols = pagePhotos.length <= 4 ? 2 : 3;
+      }
 
-    try {
-      await Promise.all(
-        photos.map((photo, idx) => {
-          const col = idx % cols;
-          const row = Math.floor(idx / cols);
-          const nextX = padX + col * (cellW + gap);
-          const nextY = padY + row * (cellH + gap);
-          return updateDoc(doc(db, "project_whiteboards", photo.id), {
+      const rows = Math.ceil(pagePhotos.length / cols);
+      const cellW = Math.max(
+        168,
+        Math.floor((usableW - gap * (cols - 1)) / cols)
+      );
+      const maxCellH = Math.floor((usableH - gap * (rows - 1)) / rows);
+      const cellH = Math.max(
+        144,
+        Math.min(Math.round(cellW * 0.78), maxCellH)
+      );
+
+      const pageOriginX = pageIdx * pageStride;
+
+      pagePhotos.forEach((photo, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const nextX = pageOriginX + padX + col * (cellW + gap);
+        const nextY = padY + row * (cellH + gap);
+        updates.push(
+          updateDoc(doc(db, "project_whiteboards", photo.id), {
             x: snapVal(nextX),
             y: snapVal(nextY),
             width: snapVal(cellW),
             height: snapVal(cellH),
-          });
-        })
-      );
-      showToast("Semua foto sudah rapi sejajar di dalam area PDF!");
+          })
+        );
+      });
+    });
+
+    showToast(`Merapikan ${photos.length} foto ke grid...`);
+    try {
+      await Promise.all(updates);
+      showToast("Semua foto sudah rapi sejajar di masing-masing lembar PDF!");
     } catch (err) {
       console.error("Gagal merapikan grid foto:", err);
     }
   };
 
   // ============================================================================
-  // EXPORT AREA GARIS PUTUS-PUTUS KE PDF (PRESISI SESUAI UKURAN KERTAS)
+  // EXPORT SEMUA LEMBAR KERJA KE PDF MULTI-HALAMAN (A4/A3/A2/A1/F4/SLIDE)
   // ============================================================================
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
@@ -695,76 +887,7 @@ export default function ProjectWhiteboard({
       year: "numeric",
     });
 
-    const framesHtml = framesList
-      .map((f) => {
-        const w = f.width || 520;
-        const h = f.height || 380;
-        return `
-        <div style="position:absolute;left:${pctX(f.x)};top:${pctY(
-          f.y
-        )};width:${pctW(w)};height:${pctH(
-          h
-        )};background:rgba(255,255,255,0.75);border:1.5px dashed #a3a3a3;box-sizing:border-box;overflow:hidden;">
-          <div style="padding:5px 10px;border-bottom:1px solid #e5e5e5;background:#fafafa;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#404040;">
-            ${escapeHtml(f.title || "Area Zona")}
-          </div>
-        </div>`;
-      })
-      .join("");
-
-    const cardsHtml = cardsList
-      .map((c) => {
-        if (c.type === "image") {
-          const w = c.width || 336;
-          const h = c.height || 240;
-          return `
-          <div style="position:absolute;left:${pctX(c.x)};top:${pctY(
-            c.y
-          )};width:${pctW(w)};height:${pctH(
-            h
-          )};background:#ffffff;border:1px solid #d4d4d4;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
-            <div style="padding:4px 8px;background:#fafafa;border-bottom:1px solid #e5e5e5;font-size:10px;font-weight:600;color:#262626;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${escapeHtml(c.title || "Referensi")}
-            </div>
-            <div style="flex:1;background:#f5f5f5;display:flex;align-items:center;justify-content:center;overflow:hidden;">
-              <img src="${escapeHtml(
-                c.content || ""
-              )}" style="width:100%;height:100%;object-fit:contain;display:block;" />
-            </div>
-          </div>`;
-        }
-
-        if (c.type === "sticky") {
-          const w = c.width || 220;
-          const h = c.height || 180;
-          const pal =
-            STICKY_COLORS.find((p) => p.id === c.color) || STICKY_COLORS[0];
-          return `
-          <div style="position:absolute;left:${pctX(c.x)};top:${pctY(
-            c.y
-          )};width:${pctW(w)};height:${pctH(h)};background:${
-            pal.bg
-          };border:1.5px solid ${
-            pal.border
-          };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
-            <div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;color:#404040;">
-              ${escapeHtml(c.authorName || "Tim")}
-            </div>
-            <div style="padding:7px 9px;font-size:11px;line-height:1.45;color:#171717;white-space:pre-wrap;word-break:break-word;">
-              ${escapeHtml(c.content || "")}
-            </div>
-          </div>`;
-        }
-
-        return `
-        <div style="position:absolute;left:${pctX(c.x)};top:${pctY(
-          c.y
-        )};padding:2px 6px;font-size:17px;font-weight:700;color:#171717;white-space:nowrap;">
-          ${escapeHtml(c.content || "")}
-        </div>`;
-      })
-      .join("");
-
+    const footerScale = spec.footerPx / 48;
     const strokesHtml = strokesList
       .map(
         (s) =>
@@ -776,42 +899,198 @@ export default function ProjectWhiteboard({
       )
       .join("");
 
-    const footerHtml = includeStudioFooter
-      ? `
-      <div style="position:absolute;left:0;right:0;bottom:0;height:${pctH(
-        footerHeightPx
-      )};background:#ffffff;border-top:1.5px solid #171717;padding:0 18px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;z-index:40;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img src="${STUDIO_LOGO_URL}" style="width:26px;height:26px;border-radius:50%;object-fit:cover;border:1px solid #d4d4d4;" />
-          <div>
-            <div style="font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">ATELIER DUASISI</div>
-            <div style="font-size:8px;letter-spacing:1.2px;text-transform:uppercase;color:#737373;">Architecture & Interior Design Studio</div>
+    const sheetsHtml: string[] = [];
+
+    for (let p = 0; p < pageCount; p++) {
+      const pageLeft = p * pageStride;
+      const pageRight = pageLeft + paperW;
+
+      const pageFramesHtml = framesList
+        .filter((f) => {
+          const w = f.width || 504;
+          const h = f.height || 360;
+          return (
+            f.x + w > pageLeft && f.x < pageRight && f.y + h > 0 && f.y < paperH
+          );
+        })
+        .map((f) => {
+          const w = f.width || 504;
+          const h = f.height || 360;
+          return `
+          <div style="position:absolute;left:${pctX(f.x - pageLeft)};top:${pctY(
+            f.y
+          )};width:${pctW(w)};height:${pctH(
+            h
+          )};background:rgba(255,255,255,0.75);border:1.5px dashed #a3a3a3;box-sizing:border-box;overflow:hidden;">
+            <div style="padding:5px 10px;border-bottom:1px solid #e5e5e5;background:#fafafa;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#404040;">
+              ${escapeHtml(f.title || "Area Zona")}
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      const pageCardsHtml = cardsList
+        .filter((c) => {
+          const w = c.width || 336;
+          const h = c.height || 240;
+          return (
+            c.x + w > pageLeft && c.x < pageRight && c.y + h > 0 && c.y < paperH
+          );
+        })
+        .map((c) => {
+          const relX = c.x - pageLeft;
+
+          if (c.type === "image") {
+            const w = c.width || 336;
+            const h = c.height || 240;
+            const crop = c.crop;
+            let imgInnerHtml = `<img src="${escapeHtml(
+              c.content || ""
+            )}" style="width:100%;height:100%;object-fit:contain;display:block;" />`;
+
+            if (crop && crop.w > 0 && crop.h > 0) {
+              const areaW = Math.max(40, w - 4);
+              const areaH = Math.max(40, h - 28);
+              const { fitW, fitH } = computeFittedCropBox(
+                areaW,
+                areaH,
+                crop.aspect || 1
+              );
+              const fitWPct = ((fitW / areaW) * 100).toFixed(3);
+              const fitHPct = ((fitH / areaH) * 100).toFixed(3);
+              const imgWPct = ((100 / crop.w) * 100).toFixed(3);
+              const imgHPct = ((100 / crop.h) * 100).toFixed(3);
+              const imgLeftPct = ((-crop.x / crop.w) * 100).toFixed(3);
+              const imgTopPct = ((-crop.y / crop.h) * 100).toFixed(3);
+
+              imgInnerHtml = `
+              <div style="position:relative;width:${fitWPct}%;height:${fitHPct}%;overflow:hidden;">
+                <img src="${escapeHtml(
+                  c.content || ""
+                )}" style="position:absolute;width:${imgWPct}%;height:${imgHPct}%;left:${imgLeftPct}%;top:${imgTopPct}%;max-width:none;max-height:none;display:block;" />
+              </div>`;
+            }
+
+            return `
+            <div style="position:absolute;left:${pctX(relX)};top:${pctY(
+              c.y
+            )};width:${pctW(w)};height:${pctH(
+              h
+            )};background:#ffffff;border:1px solid #d4d4d4;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
+              <div style="padding:4px 8px;background:#fafafa;border-bottom:1px solid #e5e5e5;font-size:10px;font-weight:600;color:#262626;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${escapeHtml(c.title || "Referensi")}
+              </div>
+              <div style="flex:1;background:#f5f5f5;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+                ${imgInnerHtml}
+              </div>
+            </div>`;
+          }
+
+          if (c.type === "sticky") {
+            const w = c.width || 216;
+            const h = c.height || 168;
+            const pal =
+              STICKY_COLORS.find((palItem) => palItem.id === c.color) ||
+              STICKY_COLORS[0];
+            return `
+            <div style="position:absolute;left:${pctX(relX)};top:${pctY(
+              c.y
+            )};width:${pctW(w)};height:${pctH(h)};background:${
+              pal.bg
+            };border:1.5px solid ${
+              pal.border
+            };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
+              <div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;color:#404040;">
+                ${escapeHtml(c.authorName || "Tim")}
+              </div>
+              <div style="padding:7px 9px;font-size:11px;line-height:1.45;color:#171717;white-space:pre-wrap;word-break:break-word;">
+                ${escapeHtml(c.content || "")}
+              </div>
+            </div>`;
+          }
+
+          return `
+          <div style="position:absolute;left:${pctX(relX)};top:${pctY(
+            c.y
+          )};padding:2px 6px;font-size:17px;font-weight:700;color:#171717;white-space:nowrap;">
+            ${escapeHtml(c.content || "")}
+          </div>`;
+        })
+        .join("");
+
+      const footerHtml = includeStudioFooter
+        ? `
+        <div style="position:absolute;left:0;right:0;bottom:0;height:${pctH(
+          footerHeightPx
+        )};background:#ffffff;border-top:1.5px solid #171717;padding:0 ${Math.round(
+            18 * footerScale
+          )}px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;z-index:40;">
+          <div style="display:flex;align-items:center;gap:${Math.round(
+            10 * footerScale
+          )}px;">
+            <img src="${STUDIO_LOGO_URL}" style="width:${Math.round(
+            26 * footerScale
+          )}px;height:${Math.round(
+            26 * footerScale
+          )}px;border-radius:50%;object-fit:cover;border:1px solid #d4d4d4;" />
+            <div>
+              <div style="font-size:${Math.round(
+                10 * footerScale
+              )}px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">ATELIER DUASISI</div>
+              <div style="font-size:${Math.round(
+                8 * footerScale
+              )}px;letter-spacing:1.2px;text-transform:uppercase;color:#737373;">Architecture & Interior Design Studio</div>
+            </div>
           </div>
-        </div>
-        <div style="text-align:center;">
-          <div style="font-size:12px;font-weight:700;color:#171717;">${escapeHtml(
+          <div style="text-align:center;">
+            <div style="font-size:${Math.round(
+              12 * footerScale
+            )}px;font-weight:700;color:#171717;">${escapeHtml(
             project.name
           )}</div>
-          <div style="font-size:9px;color:#525252;">${escapeHtml(
+            <div style="font-size:${Math.round(
+              9 * footerScale
+            )}px;color:#525252;">${escapeHtml(
             project.category || ""
           )} • Tahap: ${escapeHtml(project.status || "-")} (${
-          project.progress || 0
-        }%)</div>
+            project.progress || 0
+          }%)</div>
+          </div>
+          <div style="text-align:right;font-size:${Math.round(
+            9 * footerScale
+          )}px;color:#525252;">
+            <div><strong>${
+              spec.label
+            }</strong> (${paperOrientation.toUpperCase()}) • <strong>Hal. ${
+            p + 1
+          } / ${pageCount}</strong></div>
+            <div>${todayIndo}</div>
+          </div>
+        </div>`
+        : "";
+
+      const pageBreakStyle =
+        p < pageCount - 1
+          ? "page-break-after:always;break-after:page;"
+          : "page-break-after:auto;break-after:auto;";
+
+      sheetsHtml.push(`
+        <div class="sheet" style="${pageBreakStyle}">
+          ${pageFramesHtml}
+          ${pageCardsHtml}
+          <svg viewBox="${pageLeft} 0 ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;">
+            ${strokesHtml}
+          </svg>
+          ${footerHtml}
         </div>
-        <div style="text-align:right;font-size:9px;color:#525252;">
-          <div><strong>${
-            spec.label
-          }</strong> (${paperOrientation.toUpperCase()})</div>
-          <div>${todayIndo}</div>
-        </div>
-      </div>`
-      : "";
+      `);
+    }
 
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8" />
-<title>Whiteboard_${escapeHtml(project.name)}_${spec.label}</title>
+<title>Whiteboard_${escapeHtml(project.name)}_${spec.label}_${pageCount}Hal</title>
 <style>
   @page {
     size: ${paperWMm}mm ${paperHMm}mm;
@@ -841,6 +1120,9 @@ export default function ProjectWhiteboard({
     align-items: center;
     font-size: 12px;
     gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
   }
   .toolbar-no-print button {
     background: #ffffff;
@@ -872,21 +1154,14 @@ export default function ProjectWhiteboard({
 <body>
   <div class="toolbar-no-print">
     <div>
-      <strong>Pratinjau PDF (${
+      <strong>Pratinjau PDF — ${pageCount} Lembar (${
         spec.label
       } ${paperOrientation.toUpperCase()} — ${paperWMm} × ${paperHMm} mm)</strong>
       — Pilih tujuan <em>Simpan sebagai PDF / Save as PDF</em> dan aktifkan <em>Background graphics</em>.
     </div>
     <button onclick="window.print()">Cetak / Simpan PDF</button>
   </div>
-  <div class="sheet">
-    ${framesHtml}
-    ${cardsHtml}
-    <svg viewBox="0 0 ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;">
-      ${strokesHtml}
-    </svg>
-    ${footerHtml}
-  </div>
+  ${sheetsHtml.join("")}
   <script>
     window.addEventListener('load', function() {
       setTimeout(function() { window.print(); }, 600);
@@ -1034,6 +1309,20 @@ export default function ProjectWhiteboard({
     } catch (error) {
       console.error("Gagal membersihkan coretan:", error);
     }
+  };
+
+  const handleSaveCrop = async (
+    crop: ImageCrop | null,
+    nextWidth?: number,
+    nextHeight?: number
+  ) => {
+    if (!cropTargetItem) return;
+    const patch: Partial<BoardItem> = { crop };
+    if (typeof nextWidth === "number") patch.width = snapVal(nextWidth);
+    if (typeof nextHeight === "number") patch.height = snapVal(nextHeight);
+    await handleUpdateItemField(cropTargetItem.id, patch);
+    setCropTargetItem(null);
+    showToast(crop ? "Foto berhasil di-crop!" : "Crop foto dikembalikan penuh.");
   };
 
   // ============================================================================
@@ -1199,7 +1488,7 @@ export default function ProjectWhiteboard({
     if (e.ctrlKey || Math.abs(e.deltaY) > 0) {
       const factor = e.deltaY < 0 ? 1.08 : 0.92;
       setZoom((prev) =>
-        Math.min(2.5, Math.max(0.25, Number((prev * factor).toFixed(2))))
+        Math.min(2.5, Math.max(0.1, Number((prev * factor).toFixed(2))))
       );
     }
   };
@@ -1214,6 +1503,11 @@ export default function ProjectWhiteboard({
     localOverrides[item.id] ? { ...item, ...localOverrides[item.id] } : item;
 
   const isDrawingOrPanningMode = tool === "pen" || tool === "pan";
+
+  const pageIndices: number[] = [];
+  for (let i = 0; i < pageCount; i++) {
+    pageIndices.push(i);
+  }
 
   return (
     <div
@@ -1232,13 +1526,13 @@ export default function ProjectWhiteboard({
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           if (files.length > 0) {
-            handleImageFiles(files);
+            void handleImageFiles(files);
           }
           e.target.value = "";
         }}
       />
 
-      {/* HEADER ATAS + KONTROL KERTAS, GRID & EXPORT PDF */}
+      {/* HEADER ATAS + KONTROL KERTAS (A4-A1), MULTI-LEMBAR, GRID & EXPORT PDF */}
       <div className="bg-white border-b border-neutral-200 px-3 md:px-5 py-2.5 flex flex-wrap justify-between items-center gap-2 z-30 shadow-sm">
         <div className="flex items-center gap-2.5">
           <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
@@ -1257,9 +1551,8 @@ export default function ProjectWhiteboard({
           </div>
         </div>
 
-        {/* KONTROL GRID, KERTAS PDF & ZOOM */}
+        {/* KONTROL GRID, KERTAS PDF, LEMBAR KERJA & ZOOM */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Snap Grid Toggle */}
           <button
             type="button"
             onClick={() => setSnapToGrid(!snapToGrid)}
@@ -1270,14 +1563,13 @@ export default function ProjectWhiteboard({
                 : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
             }`}
           >
-            <Grid size={13} /> Snap Grid
+            <Grid size={13} /> Snap
           </button>
 
-          {/* Auto-Rapikan Foto ke Grid */}
           <button
             type="button"
             onClick={handleAutoArrangePhotosGrid}
-            title="Susun otomatis semua foto menjadi grid rapi di dalam batas kertas PDF"
+            title="Susun otomatis semua foto menjadi grid rapi di masing-masing lembar PDF"
             className="px-2.5 py-1.5 text-[10px] uppercase tracking-wider border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 inline-flex items-center gap-1 cursor-pointer"
           >
             <LayoutGrid size={13} /> Rapikan Grid
@@ -1285,15 +1577,19 @@ export default function ProjectWhiteboard({
 
           <div className="h-5 w-px bg-neutral-200 mx-0.5 hidden sm:block" />
 
-          {/* Pilihan Ukuran Kertas & Orientasi */}
+          {/* Pilihan Ukuran Kertas A4, A3, A2, A1, F4, 16:9 Slide */}
           <select
             value={paperSize}
-            onChange={(e) => setPaperSize(e.target.value as PaperSizeId)}
+            onChange={(e) =>
+              handleChangePaperSize(e.target.value as PaperSizeId)
+            }
             title="Ukuran Kertas PDF"
             className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 focus:outline-none focus:border-neutral-900 cursor-pointer"
           >
             <option value="a4">Kertas: A4</option>
             <option value="a3">Kertas: A3</option>
+            <option value="a2">Kertas: A2</option>
+            <option value="a1">Kertas: A1</option>
             <option value="f4">Kertas: F4</option>
             <option value="slide">16:9 Slide</option>
           </select>
@@ -1301,7 +1597,7 @@ export default function ProjectWhiteboard({
           <select
             value={paperOrientation}
             onChange={(e) =>
-              setPaperOrientation(e.target.value as PaperOrientation)
+              handleChangeOrientation(e.target.value as PaperOrientation)
             }
             title="Orientasi Kertas"
             className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 focus:outline-none focus:border-neutral-900 cursor-pointer"
@@ -1310,7 +1606,30 @@ export default function ProjectWhiteboard({
             <option value="portrait">Portrait</option>
           </select>
 
-          {/* Tampilkan / Sembunyikan Garis Putus-Putus PDF */}
+          {/* Kontrol Tambah / Kurangi Lembar Kerja PDF */}
+          <div className="flex items-center border border-neutral-300 bg-white">
+            <button
+              type="button"
+              onClick={handleRemoveLastPage}
+              disabled={pageCount <= 1}
+              title="Kurangi lembar kerja terakhir"
+              className="px-1.5 py-1.5 hover:bg-neutral-100 text-neutral-700 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <Minus size={13} />
+            </button>
+            <span className="px-2 text-[11px] font-semibold text-neutral-800 whitespace-nowrap">
+              {pageCount} Lbr
+            </span>
+            <button
+              type="button"
+              onClick={handleAddPage}
+              title="Tambah lembar kerja PDF baru"
+              className="px-1.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer"
+            >
+              <Plus size={13} />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setShowPrintArea(!showPrintArea)}
@@ -1321,37 +1640,36 @@ export default function ProjectWhiteboard({
                 : "bg-white text-neutral-500 border-neutral-300"
             }`}
           >
-            {showPrintArea ? <Eye size={13} /> : <EyeOff size={13} />} Garis PDF
+            {showPrintArea ? <Eye size={13} /> : <EyeOff size={13} />} Garis
           </button>
 
-          {/* Tombol Export PDF */}
           <button
             type="button"
             onClick={handleExportPDF}
             className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Printer size={13} /> Export PDF
+            <Printer size={13} /> Export PDF ({pageCount})
           </button>
 
           {/* Kontrol Zoom */}
-          <div className="flex items-center border border-neutral-200 bg-neutral-50 ml-1">
+          <div className="flex items-center border border-neutral-200 bg-neutral-50 ml-0.5">
             <button
               type="button"
               onClick={() =>
-                setZoom((z) => Math.max(0.25, Number((z - 0.15).toFixed(2))))
+                setZoom((z) => Math.max(0.1, Number((z - 0.1).toFixed(2))))
               }
               title="Zoom Out"
               className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
             >
               <ZoomOut size={14} />
             </button>
-            <span className="px-1.5 text-[11px] font-mono text-neutral-700 min-w-[42px] text-center">
+            <span className="px-1.5 text-[11px] font-mono text-neutral-700 min-w-[40px] text-center">
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
               onClick={() =>
-                setZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))
+                setZoom((z) => Math.min(2.5, Number((z + 0.1).toFixed(2))))
               }
               title="Zoom In"
               className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
@@ -1360,8 +1678,8 @@ export default function ProjectWhiteboard({
             </button>
             <button
               type="button"
-              onClick={fitPrintAreaToScreen}
-              title="Paskan Area Kertas PDF ke Layar"
+              onClick={() => focusPage(activePageIndex)}
+              title="Paskan Lembar Aktif ke Layar"
               className="p-1.5 border-l border-neutral-200 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
             >
               <Maximize2 size={13} />
@@ -1371,7 +1689,7 @@ export default function ProjectWhiteboard({
           <button
             type="button"
             onClick={onClose}
-            className="bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer ml-1"
+            className="bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
           >
             <X size={14} /> Tutup
           </button>
@@ -1380,7 +1698,6 @@ export default function ProjectWhiteboard({
 
       {/* AREA KANVAS UTAMA */}
       <div className="relative flex-1 overflow-hidden">
-        {/* OVERLAY SAAT DRAG FOTO DARI PC / WEBSITE LAIN */}
         {isDraggingExternal && (
           <div className="absolute inset-0 z-40 bg-neutral-900/40 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
             <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
@@ -1396,7 +1713,6 @@ export default function ProjectWhiteboard({
           </div>
         )}
 
-        {/* TOAST NOTIFIKASI */}
         {toastMsg && (
           <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white px-4 py-2 text-xs shadow-lg">
             {toastMsg}
@@ -1562,14 +1878,43 @@ export default function ProjectWhiteboard({
           </div>
         )}
 
-        {/* INFO SINGKAT & TOGGLE FOOTER PDF POJOK BAWAH */}
+        {/* BAR BAWAH: TIPS, NAVIGATOR LEMBAR KERJA & TOGGLE KOP PDF */}
         <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
-          <div className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-600 pointer-events-auto shadow-sm">
+          <div className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-600 pointer-events-auto shadow-sm hidden lg:block">
             {tool === "pen"
               ? "Mode Redline: Coret langsung di atas gambar atau papan"
               : tool === "eraser"
               ? "Mode Hapus: Klik coretan pena untuk menghapus"
-              : "Tips: Tarik foto dari PC ke sini • Copy foto dari web lalu tekan Ctrl+V • Klik 'Rapikan Grid' untuk merapikan foto"}
+              : "Tarik foto dari PC • Copy foto web lalu Ctrl+V • Klik foto lalu ikon Crop untuk memotong"}
+          </div>
+
+          {/* Navigator Lompat Cepat Antar Lembar Kerja */}
+          <div className="bg-white/95 backdrop-blur border border-neutral-200 px-2 py-1 flex items-center gap-1 pointer-events-auto shadow-sm overflow-x-auto max-w-full">
+            <span className="text-[10px] uppercase tracking-wider text-neutral-400 px-1.5">
+              Lembar:
+            </span>
+            {pageIndices.map((idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => focusPage(idx)}
+                className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer transition-all ${
+                  activePageIndex === idx
+                    ? "bg-neutral-900 text-white font-semibold"
+                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                }`}
+              >
+                Hal {idx + 1}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={handleAddPage}
+              title="Tambah Lembar Kerja Baru"
+              className="px-2 py-1 text-[10px] uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer inline-flex items-center gap-0.5 ml-0.5"
+            >
+              <Plus size={11} /> Tambah
+            </button>
           </div>
 
           {showPrintArea && (
@@ -1580,7 +1925,7 @@ export default function ProjectWhiteboard({
                 onChange={(e) => setIncludeStudioFooter(e.target.checked)}
                 className="accent-neutral-900 cursor-pointer"
               />
-              Kop / Info Studio di PDF
+              Kop Studio di PDF
             </label>
           )}
         </div>
@@ -1623,76 +1968,128 @@ export default function ProjectWhiteboard({
             }}
             className="absolute top-0 left-0 w-0 h-0"
           >
-            {/* GARIS PUTUS-PUTUS BATAS AREA EXPORT PDF */}
-            {showPrintArea && (
-              <div
-                style={{
-                  left: 0,
-                  top: 0,
-                  width: paperW,
-                  height: paperH,
-                  pointerEvents: "none",
-                }}
-                className="absolute bg-white/85 border-2 border-dashed border-rose-500 shadow-sm z-0"
-              >
-                {/* Label Batas Area PDF di atas bingkai */}
-                <div className="absolute -top-7 left-0 flex items-center gap-2 whitespace-nowrap">
-                  <span className="bg-rose-600 text-white text-[10px] font-semibold uppercase tracking-[0.16em] px-2.5 py-1">
-                    Batas Area Export PDF — {spec.label}{" "}
-                    {paperOrientation.toUpperCase()} ({paperWMm} × {paperHMm}{" "}
-                    mm)
-                  </span>
-                  <span className="text-[10px] text-neutral-500">
-                    Susun foto & catatan di dalam garis putus-putus ini
-                  </span>
-                </div>
-
-                {/* Pratinjau Kop / Footer Atelier Duasisi di bagian bawah kertas */}
-                {includeStudioFooter && (
+            {/* GARIS PUTUS-PUTUS BATAS AREA EXPORT PDF (MULTI-LEMBAR) */}
+            {showPrintArea &&
+              pageIndices.map((pIdx) => {
+                const pageLeft = pIdx * pageStride;
+                const footerScale = spec.footerPx / 48;
+                return (
                   <div
-                    style={{ height: footerHeightPx }}
-                    className="absolute left-0 right-0 bottom-0 bg-white border-t border-neutral-900 px-5 flex items-center justify-between"
+                    key={pIdx}
+                    style={{
+                      left: pageLeft,
+                      top: 0,
+                      width: paperW,
+                      height: paperH,
+                      pointerEvents: "none",
+                    }}
+                    className="absolute bg-white/85 border-2 border-dashed border-rose-500 shadow-sm z-0"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <img
-                        src={STUDIO_LOGO_URL}
-                        alt="Logo"
-                        className="w-7 h-7 rounded-full object-cover border border-neutral-300"
-                      />
-                      <div>
-                        <p className="text-[10px] font-bold tracking-[0.2em] uppercase text-neutral-900">
-                          ATELIER DUASISI
-                        </p>
-                        <p className="text-[8px] uppercase tracking-[0.15em] text-neutral-400">
-                          Architecture & Interior Design Studio
-                        </p>
+                    {/* Label Batas Area PDF di atas bingkai */}
+                    <div
+                      style={{ top: -Math.round(28 * Math.min(1.6, footerScale)) }}
+                      className="absolute left-0 flex items-center gap-2 whitespace-nowrap"
+                    >
+                      <span
+                        style={{
+                          fontSize: `${Math.round(
+                            10 * Math.min(1.6, footerScale)
+                          )}px`,
+                        }}
+                        className="bg-rose-600 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
+                      >
+                        Lembar {pIdx + 1} / {pageCount} — {spec.label}{" "}
+                        {paperOrientation.toUpperCase()} ({paperWMm} ×{" "}
+                        {paperHMm} mm)
+                      </span>
+                      {pIdx === 0 && (
+                        <span className="text-[11px] text-neutral-500">
+                          Area dalam garis putus-putus akan dicetak ke PDF
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Pratinjau Kop / Footer Atelier Duasisi di bagian bawah kertas */}
+                    {includeStudioFooter && (
+                      <div
+                        style={{
+                          height: footerHeightPx,
+                          paddingLeft: Math.round(18 * footerScale),
+                          paddingRight: Math.round(18 * footerScale),
+                        }}
+                        className="absolute left-0 right-0 bottom-0 bg-white border-t border-neutral-900 flex items-center justify-between"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <img
+                            src={STUDIO_LOGO_URL}
+                            alt="Logo"
+                            style={{
+                              width: Math.round(26 * footerScale),
+                              height: Math.round(26 * footerScale),
+                            }}
+                            className="rounded-full object-cover border border-neutral-300"
+                          />
+                          <div>
+                            <p
+                              style={{
+                                fontSize: `${Math.round(10 * footerScale)}px`,
+                              }}
+                              className="font-bold tracking-[0.2em] uppercase text-neutral-900"
+                            >
+                              ATELIER DUASISI
+                            </p>
+                            <p
+                              style={{
+                                fontSize: `${Math.round(8 * footerScale)}px`,
+                              }}
+                              className="uppercase tracking-[0.15em] text-neutral-400"
+                            >
+                              Architecture & Interior Design Studio
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-center">
+                          <p
+                            style={{
+                              fontSize: `${Math.round(12 * footerScale)}px`,
+                            }}
+                            className="font-semibold text-neutral-900"
+                          >
+                            {project.name}
+                          </p>
+                          <p
+                            style={{
+                              fontSize: `${Math.round(9 * footerScale)}px`,
+                            }}
+                            className="text-neutral-500"
+                          >
+                            {project.category} • {project.status} (
+                            {project.progress}%)
+                          </p>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: `${Math.round(9 * footerScale)}px`,
+                          }}
+                          className="text-right text-neutral-500"
+                        >
+                          <p className="font-semibold text-neutral-800">
+                            {spec.label} ({paperOrientation.toUpperCase()}) •
+                            Hal. {pIdx + 1}/{pageCount}
+                          </p>
+                          <p>
+                            {new Date().toLocaleDateString("id-ID", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-xs font-semibold text-neutral-900">
-                        {project.name}
-                      </p>
-                      <p className="text-[9px] text-neutral-500">
-                        {project.category} • {project.status} (
-                        {project.progress}%)
-                      </p>
-                    </div>
-                    <div className="text-right text-[9px] text-neutral-500">
-                      <p className="font-semibold text-neutral-800">
-                        {spec.label} ({paperOrientation.toUpperCase()})
-                      </p>
-                      <p>
-                        {new Date().toLocaleDateString("id-ID", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
-                      </p>
-                    </div>
+                    )}
                   </div>
-                )}
-              </div>
-            )}
+                );
+              })}
 
             {/* LAYER 1: FRAME / ZONA AREA */}
             {frames.map((raw) => {
@@ -1769,7 +2166,7 @@ export default function ProjectWhiteboard({
               );
             })}
 
-            {/* LAYER 2: STICKY NOTES, GAMBAR & TEKS */}
+            {/* LAYER 2: STICKY NOTES, GAMBAR (DENGAN CROP) & TEKS */}
             {cards.map((raw) => {
               const item = getMergedItem(raw);
               const isSelected = selectedId === item.id;
@@ -1869,8 +2266,18 @@ export default function ProjectWhiteboard({
                 );
               }
 
-              // B. PIN GAMBAR / DENAH / RENDER
+              // B. PIN GAMBAR / DENAH / RENDER (MENDUKUNG CROP NON-DESTRUKTIF)
               if (item.type === "image") {
+                const cardW = item.width || 336;
+                const cardH = item.height || 240;
+                const crop = item.crop;
+                const areaW = Math.max(40, cardW - 4);
+                const areaH = Math.max(40, cardH - 30);
+                const fitted =
+                  crop && crop.w > 0 && crop.h > 0
+                    ? computeFittedCropBox(areaW, areaH, crop.aspect || 1)
+                    : null;
+
                 return (
                   <div
                     key={item.id}
@@ -1889,8 +2296,8 @@ export default function ProjectWhiteboard({
                     style={{
                       left: item.x,
                       top: item.y,
-                      width: item.width || 336,
-                      height: item.height || 240,
+                      width: cardW,
+                      height: cardH,
                       pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
                     }}
                     className={`absolute bg-white border-2 shadow-md flex flex-col overflow-hidden ${
@@ -1899,7 +2306,7 @@ export default function ProjectWhiteboard({
                         : "border-neutral-200 z-10"
                     }`}
                   >
-                    <div className="flex justify-between items-center px-2.5 py-1 bg-neutral-50 border-b border-neutral-200 cursor-move shrink-0">
+                    <div className="flex justify-between items-center px-2.5 py-1 bg-neutral-50 border-b border-neutral-200 cursor-move shrink-0 gap-1">
                       <input
                         type="text"
                         defaultValue={item.title || "Referensi"}
@@ -1912,24 +2319,65 @@ export default function ProjectWhiteboard({
                         className="text-[11px] font-medium text-neutral-800 bg-transparent focus:outline-none w-full"
                       />
                       {isSelected && (
-                        <button
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => handleDeleteItem(item.id)}
-                          className="text-neutral-400 hover:text-rose-600 p-0.5 cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            title="Crop / Potong Foto"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => setCropTargetItem(item)}
+                            className="text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200 p-1 cursor-pointer"
+                          >
+                            <Crop size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            title="Hapus Foto"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => handleDeleteItem(item.id)}
+                            className="text-neutral-400 hover:text-rose-600 p-1 cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       )}
                     </div>
+
                     <div className="flex-1 bg-neutral-100 overflow-hidden flex items-center justify-center">
-                      <img
-                        src={item.content}
-                        alt={item.title || "Whiteboard"}
-                        draggable={false}
-                        className="w-full h-full object-contain pointer-events-none"
-                      />
+                      {crop && fitted ? (
+                        <div
+                          style={{
+                            position: "relative",
+                            width: fitted.fitW,
+                            height: fitted.fitH,
+                            overflow: "hidden",
+                          }}
+                        >
+                          <img
+                            src={item.content}
+                            alt={item.title || "Whiteboard"}
+                            draggable={false}
+                            style={{
+                              position: "absolute",
+                              width: `${(100 / crop.w) * 100}%`,
+                              height: `${(100 / crop.h) * 100}%`,
+                              left: `${(-crop.x / crop.w) * 100}%`,
+                              top: `${(-crop.y / crop.h) * 100}%`,
+                              maxWidth: "none",
+                              maxHeight: "none",
+                            }}
+                            className="pointer-events-none block"
+                          />
+                        </div>
+                      ) : (
+                        <img
+                          src={item.content}
+                          alt={item.title || "Whiteboard"}
+                          draggable={false}
+                          className="w-full h-full object-contain pointer-events-none"
+                        />
+                      )}
                     </div>
+
                     {isSelected && (
                       <div
                         onPointerDown={(e) => {
@@ -1938,8 +2386,8 @@ export default function ProjectWhiteboard({
                             id: item.id,
                             startClientX: e.clientX,
                             startClientY: e.clientY,
-                            origW: item.width || 336,
-                            origH: item.height || 240,
+                            origW: cardW,
+                            origH: cardH,
                           });
                         }}
                         className="absolute right-0 bottom-0 w-4 h-4 bg-neutral-900 cursor-nwse-resize"
@@ -2112,6 +2560,365 @@ export default function ProjectWhiteboard({
           </div>
         </div>
       )}
+
+      {/* MODAL CROP FOTO INTERAKTIF */}
+      {cropTargetItem && (
+        <CropImageModal
+          item={cropTargetItem}
+          onSave={handleSaveCrop}
+          onClose={() => setCropTargetItem(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// KOMPONEN MODAL CROP FOTO INTERAKTIF (NON-DESTRUKTIF & BEBAS CORS)
+// ============================================================================
+function CropImageModal({
+  item,
+  onSave,
+  onClose,
+}: {
+  item: BoardItem;
+  onSave: (
+    crop: ImageCrop | null,
+    nextWidth?: number,
+    nextHeight?: number
+  ) => Promise<void>;
+  onClose: () => void;
+}) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [natSize, setNatSize] = useState<{ w: number; h: number }>({
+    w: 1000,
+    h: 750,
+  });
+
+  const [rect, setRect] = useState<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }>(
+    item.crop
+      ? {
+          x: item.crop.x,
+          y: item.crop.y,
+          w: item.crop.w,
+          h: item.crop.h,
+        }
+      : { x: 5, y: 5, w: 90, h: 90 }
+  );
+
+  const [action, setAction] = useState<{
+    mode: "move" | "nw" | "ne" | "sw" | "se";
+    startX: number;
+    startY: number;
+    orig: { x: number; y: number; w: number; h: number };
+  } | null>(null);
+
+  const [saving, setSaving] = useState(false);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!action || !boxRef.current) return;
+    const bounds = boxRef.current.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+
+    const dxPct = ((e.clientX - action.startX) / bounds.width) * 100;
+    const dyPct = ((e.clientY - action.startY) / bounds.height) * 100;
+    const { x, y, w, h } = action.orig;
+    const minSize = 10;
+
+    if (action.mode === "move") {
+      const nextX = Math.max(0, Math.min(100 - w, x + dxPct));
+      const nextY = Math.max(0, Math.min(100 - h, y + dyPct));
+      setRect({ x: nextX, y: nextY, w, h });
+      return;
+    }
+
+    let nextX = x;
+    let nextY = y;
+    let nextW = w;
+    let nextH = h;
+
+    if (action.mode === "se") {
+      nextW = Math.max(minSize, Math.min(100 - x, w + dxPct));
+      nextH = Math.max(minSize, Math.min(100 - y, h + dyPct));
+    } else if (action.mode === "sw") {
+      const right = x + w;
+      nextX = Math.max(0, Math.min(right - minSize, x + dxPct));
+      nextW = right - nextX;
+      nextH = Math.max(minSize, Math.min(100 - y, h + dyPct));
+    } else if (action.mode === "ne") {
+      const bottom = y + h;
+      nextW = Math.max(minSize, Math.min(100 - x, w + dxPct));
+      nextY = Math.max(0, Math.min(bottom - minSize, y + dyPct));
+      nextH = bottom - nextY;
+    } else if (action.mode === "nw") {
+      const right = x + w;
+      const bottom = y + h;
+      nextX = Math.max(0, Math.min(right - minSize, x + dxPct));
+      nextW = right - nextX;
+      nextY = Math.max(0, Math.min(bottom - minSize, y + dyPct));
+      nextH = bottom - nextY;
+    }
+
+    setRect({ x: nextX, y: nextY, w: nextW, h: nextH });
+  };
+
+  const applyAspectPreset = (targetRatio: number) => {
+    const imgRatio = natSize.w / natSize.h;
+    // w_pct / h_pct = targetRatio / imgRatio
+    const pctRatio = targetRatio / imgRatio;
+    let w = 85;
+    let h = w / pctRatio;
+    if (h > 85) {
+      h = 85;
+      w = h * pctRatio;
+    }
+    if (w > 95) {
+      w = 95;
+      h = w / pctRatio;
+    }
+    setRect({
+      x: Math.max(0, (100 - w) / 2),
+      y: Math.max(0, (100 - h) / 2),
+      w,
+      h,
+    });
+  };
+
+  const handleConfirm = async () => {
+    try {
+      setSaving(true);
+      const isFull =
+        rect.x <= 0.5 && rect.y <= 0.5 && rect.w >= 99.5 && rect.h >= 99.5;
+      if (isFull) {
+        const fullAspect = natSize.w / natSize.h;
+        const cardW = item.width || 336;
+        const nextH = Math.max(
+          120,
+          Math.min(520, Math.round(cardW / fullAspect) + 30)
+        );
+        await onSave(null, cardW, nextH);
+      } else {
+        const cropAspect =
+          (natSize.w * rect.w) / Math.max(1, natSize.h * rect.h);
+        const cardW = item.width || 336;
+        const nextH = Math.max(
+          120,
+          Math.min(520, Math.round(cardW / cropAspect) + 30)
+        );
+        await onSave(
+          {
+            x: Number(rect.x.toFixed(2)),
+            y: Number(rect.y.toFixed(2)),
+            w: Number(rect.w.toFixed(2)),
+            h: Number(rect.h.toFixed(2)),
+            aspect: Number(cropAspect.toFixed(4)),
+          },
+          cardW,
+          nextH
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 select-none"
+      onPointerMove={handlePointerMove}
+      onPointerUp={() => setAction(null)}
+    >
+      <div className="bg-white border border-neutral-200 w-full max-w-2xl flex flex-col shadow-2xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-neutral-200 flex justify-between items-center bg-neutral-50">
+          <div>
+            <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 flex items-center gap-2">
+              <Crop size={16} /> Crop / Potong Foto
+            </h4>
+            <p className="text-[11px] text-neutral-500 mt-0.5">
+              Tarik 4 sudut putih untuk memotong, atau geser kotak untuk
+              mengatur posisi crop
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-neutral-400 hover:text-neutral-900 p-1 cursor-pointer"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* Preset Rasio Cepat */}
+        <div className="px-5 py-2.5 border-b border-neutral-200 flex flex-wrap items-center gap-1.5 bg-white">
+          <span className="text-[10px] uppercase tracking-wider text-neutral-400 mr-1">
+            Rasio:
+          </span>
+          <button
+            type="button"
+            onClick={() => applyAspectPreset(1)}
+            className="px-2.5 py-1 text-[11px] border border-neutral-300 hover:bg-neutral-100 cursor-pointer"
+          >
+            1:1 Kotak
+          </button>
+          <button
+            type="button"
+            onClick={() => applyAspectPreset(4 / 3)}
+            className="px-2.5 py-1 text-[11px] border border-neutral-300 hover:bg-neutral-100 cursor-pointer"
+          >
+            4:3
+          </button>
+          <button
+            type="button"
+            onClick={() => applyAspectPreset(16 / 9)}
+            className="px-2.5 py-1 text-[11px] border border-neutral-300 hover:bg-neutral-100 cursor-pointer"
+          >
+            16:9
+          </button>
+          <button
+            type="button"
+            onClick={() => applyAspectPreset(3 / 4)}
+            className="px-2.5 py-1 text-[11px] border border-neutral-300 hover:bg-neutral-100 cursor-pointer"
+          >
+            3:4 Portrait
+          </button>
+          <button
+            type="button"
+            onClick={() => setRect({ x: 0, y: 0, w: 100, h: 100 })}
+            className="px-2.5 py-1 text-[11px] border border-neutral-300 text-neutral-700 hover:bg-neutral-100 inline-flex items-center gap-1 ml-auto cursor-pointer"
+          >
+            <RotateCcw size={12} /> Reset Penuh
+          </button>
+        </div>
+
+        {/* Area Pratinjau Crop */}
+        <div className="p-6 bg-neutral-900 flex items-center justify-center overflow-hidden">
+          <div
+            ref={boxRef}
+            className="relative inline-block overflow-hidden max-w-full"
+          >
+            <img
+              src={item.content}
+              alt="Crop Preview"
+              draggable={false}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth && img.naturalHeight) {
+                  setNatSize({ w: img.naturalWidth, h: img.naturalHeight });
+                }
+              }}
+              className="max-h-[55vh] max-w-full block pointer-events-none select-none"
+            />
+
+            {/* Kotak Seleksi Crop */}
+            <div
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setAction({
+                  mode: "move",
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  orig: { ...rect },
+                });
+              }}
+              style={{
+                left: `${rect.x}%`,
+                top: `${rect.y}%`,
+                width: `${rect.w}%`,
+                height: `${rect.h}%`,
+                boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.58)",
+              }}
+              className="absolute border-2 border-white cursor-move"
+            >
+              {/* Garis bantu rule of thirds */}
+              <div className="absolute inset-0 pointer-events-none grid grid-cols-3 grid-rows-3">
+                <div className="border-r border-b border-white/30" />
+                <div className="border-r border-b border-white/30" />
+                <div className="border-b border-white/30" />
+                <div className="border-r border-b border-white/30" />
+                <div className="border-r border-b border-white/30" />
+                <div className="border-b border-white/30" />
+                <div className="border-r border-white/30" />
+                <div className="border-r border-white/30" />
+                <div />
+              </div>
+
+              {/* 4 Handle Sudut */}
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setAction({
+                    mode: "nw",
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    orig: { ...rect },
+                  });
+                }}
+                className="absolute -left-2 -top-2 w-4 h-4 bg-white border-2 border-neutral-900 cursor-nwse-resize"
+              />
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setAction({
+                    mode: "ne",
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    orig: { ...rect },
+                  });
+                }}
+                className="absolute -right-2 -top-2 w-4 h-4 bg-white border-2 border-neutral-900 cursor-nesw-resize"
+              />
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setAction({
+                    mode: "sw",
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    orig: { ...rect },
+                  });
+                }}
+                className="absolute -left-2 -bottom-2 w-4 h-4 bg-white border-2 border-neutral-900 cursor-nesw-resize"
+              />
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setAction({
+                    mode: "se",
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    orig: { ...rect },
+                  });
+                }}
+                className="absolute -right-2 -bottom-2 w-4 h-4 bg-white border-2 border-neutral-900 cursor-nwse-resize"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Footer Aksi */}
+        <div className="px-5 py-3.5 border-t border-neutral-200 bg-white flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleConfirm}
+            className="px-5 py-2 text-xs uppercase tracking-wider bg-neutral-900 hover:bg-neutral-800 text-white font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {saving ? "Menyimpan..." : "Terapkan Crop"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
