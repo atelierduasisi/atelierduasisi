@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard,
   FolderKanban,
@@ -31,6 +31,11 @@ import {
   Info,
   Menu,
   Palette,
+  Camera,
+  Edit2,
+  AlertCircle,
+  RotateCcw,
+  Upload,
   X,
 } from "lucide-react";
 import { db } from "./firebase";
@@ -51,14 +56,17 @@ import {
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  updateProfile,
 } from "firebase/auth";
 import {
   collection,
   addDoc,
   getDocs,
   updateDoc,
+  setDoc,
   doc,
   query,
+  where,
   onSnapshot,
   serverTimestamp,
   deleteDoc,
@@ -83,6 +91,85 @@ function getInitials(name: string): string {
   if (parts.length === 0 || !parts[0]) return "TM";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+function getTodayDateStr(): string {
+  const d = new Date();
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  return `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${
+    day < 10 ? "0" + day : day
+  }`;
+}
+
+// Crop kotak tengah & kompres foto profil agar ringan (< 60 KB) dan aman disimpan di Firestore
+function compressAvatarImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file foto"));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error("Format foto tidak didukung"));
+      img.onload = () => {
+        const size = 256;
+        const srcW = img.naturalWidth || 256;
+        const srcH = img.naturalHeight || 256;
+        const minSide = Math.min(srcW, srcH);
+        const sx = Math.floor((srcW - minSide) / 2);
+        const sy = Math.floor((srcH - minSide) / 2);
+
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas tidak tersedia"));
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function UserAvatar({
+  name,
+  photoUrl,
+  sizeClass = "w-9 h-9 text-xs",
+}: {
+  name: string;
+  photoUrl?: string;
+  sizeClass?: string;
+}) {
+  const [imgErr, setImgErr] = useState(false);
+
+  useEffect(() => {
+    setImgErr(false);
+  }, [photoUrl]);
+
+  if (photoUrl && !imgErr) {
+    return (
+      <img
+        src={photoUrl}
+        alt={name}
+        onError={() => setImgErr(true)}
+        className={`${sizeClass} rounded-full object-cover border border-neutral-300 shrink-0 bg-neutral-100`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className={`${sizeClass} rounded-full bg-neutral-900 text-white font-semibold flex items-center justify-center border border-neutral-300 shrink-0`}
+    >
+      {getInitials(name)}
+    </span>
+  );
 }
 
 export default function App() {
@@ -115,11 +202,40 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // ==========================================
+  // STATE ABSENSI HARIAN, IZIN & STATUS TIM
+  // ==========================================
   const [attendanceStatus, setAttendanceStatus] = useState<
-    "Belum Absen" | "Hadir" | "Selesai"
+    "Belum Absen" | "Hadir" | "Selesai" | "Izin"
   >("Belum Absen");
   const [attendanceDocId, setAttendanceDocId] = useState<string | null>(null);
+  const [attendanceReason, setAttendanceReason] = useState("");
+  const [showLeaveTab, setShowLeaveTab] = useState(false);
+  const [leaveReasonInput, setLeaveReasonInput] = useState("");
+  const [todayAttendanceMap, setTodayAttendanceMap] = useState<{
+    [email: string]: any;
+  }>({});
+  const [teamStatusFilter, setTeamStatusFilter] = useState<
+    "all" | "Hadir" | "Izin" | "Selesai" | "Belum Absen"
+  >("all");
   const [loading, setLoading] = useState(false);
+
+  // ==========================================
+  // STATE PROFIL MANDIRI (GANTI FOTO & NAMA)
+  // ==========================================
+  const [userProfilesMap, setUserProfilesMap] = useState<{
+    [email: string]: {
+      displayName?: string;
+      photoUrl?: string;
+      authPhotoUrl?: string;
+    };
+  }>({});
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [editProfileName, setEditProfileName] = useState("");
+  const [editProfilePhoto, setEditProfilePhoto] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ==========================================
   // STATE UNTUK CMS WEB PUBLIK
@@ -173,7 +289,6 @@ export default function App() {
   const headerLogoUrl =
     "https://lh3.googleusercontent.com/d/1WjLwdz_iVip-E7usGaZrrOkPkxMkAmKh";
 
-  // Koleksi Foto Asli Aksén Coffee (7 Foto)
   const aksenPhotos = [
     "https://lh3.googleusercontent.com/d/1_gPK7dqfht2VeTRqCyTL-SvL60TfwtzG",
     "https://lh3.googleusercontent.com/d/1lGZjxAR42fHw2lOPF23Xlstkhg6yNQrE",
@@ -184,7 +299,6 @@ export default function App() {
     "https://lh3.googleusercontent.com/d/1yxYUGNFwWCwMxFLApEm5cHWtPf94RpQB",
   ];
 
-  // Koleksi Foto Asli Aksén Coffee Backyard (9 Foto)
   const aksenBackyardPhotos = [
     "https://lh3.googleusercontent.com/d/1beP9BpKz-nJRWWe0EqUtZjllgtV6eNRo",
     "https://lh3.googleusercontent.com/d/1_eizZ4A05OirrD_hwUNhlB3rO7PaYsgW",
@@ -197,7 +311,6 @@ export default function App() {
     "https://lh3.googleusercontent.com/d/1S24cpL8TTb7ZnikGMhgxpO2Wxc2TdNdR",
   ];
 
-  // Koleksi Foto Asli Sanama+ Batam (6 Foto)
   const sanamaBatamPhotos = [
     "https://lh3.googleusercontent.com/d/1LJxQe96gcUni2smPriqkqATfpyF7q4ki",
     "https://lh3.googleusercontent.com/d/1bCPvpMbVOGxBBNA-XnfwjkHIJQui7y98",
@@ -319,7 +432,6 @@ export default function App() {
   const [projectsList, setProjectsList] = useState<any[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
 
-  // State Tambah Proyek Baru
   const [newProjName, setNewProjName] = useState("");
   const [newProjTitleColor, setNewProjTitleColor] = useState("#171717");
   const [newProjPackage, setNewProjPackage] = useState<PackageId>("arch_pro");
@@ -397,6 +509,57 @@ export default function App() {
   ];
 
   // ============================================================================
+  // SINKRONISASI PROFIL ANGGOTA (FOTO & NAMA MANDIRI) SECARA REAL-TIME
+  // ============================================================================
+  useEffect(() => {
+    if (!currentUser) return;
+    const unsub = onSnapshot(
+      collection(db, "user_profiles"),
+      (snapshot) => {
+        const map: {
+          [email: string]: {
+            displayName?: string;
+            photoUrl?: string;
+            authPhotoUrl?: string;
+          };
+        } = {};
+        snapshot.forEach((d) => {
+          const data = d.data() as any;
+          const key = (data.email || d.id || "").toLowerCase();
+          if (key) {
+            map[key] = {
+              displayName: data.displayName || "",
+              photoUrl: data.photoUrl || "",
+              authPhotoUrl: data.authPhotoUrl || "",
+            };
+          }
+        });
+        setUserProfilesMap(map);
+      },
+      (error) => {
+        console.error("Gagal memuat profil pengguna:", error);
+      }
+    );
+    return () => unsub();
+  }, [currentUser]);
+
+  // Simpan foto bawaan email (Firebase Auth photoURL) ke user_profiles agar terlihat anggota lain
+  useEffect(() => {
+    if (!currentUser || !currentUser.email) return;
+    const emailLower = currentUser.email.toLowerCase();
+    if (currentUser.photoURL) {
+      void setDoc(
+        doc(db, "user_profiles", emailLower),
+        {
+          email: emailLower,
+          authPhotoUrl: currentUser.photoURL,
+        },
+        { merge: true }
+      ).catch((err) => console.error("Gagal sinkron foto bawaan email:", err));
+    }
+  }, [currentUser]);
+
+  // ============================================================================
   // SINKRONISASI DATA STAFF STUDIO DARI FIRESTORE
   // ============================================================================
   const [firestoreStaff, setFirestoreStaff] = useState<any[]>([]);
@@ -441,21 +604,109 @@ export default function App() {
       email: (s.email || "").toLowerCase(),
     }));
 
-  const combinedTeamList = [
+  const rawCombinedTeamList = [
     ...activeFirestoreStaff,
     ...staffList.filter(
       (s) => firestoreEmails.indexOf(s.email.toLowerCase()) === -1
     ),
   ];
 
+  // Gabungkan nama & foto profil terbaru (prioritas: foto custom -> foto bawaan email -> inisial)
+  const combinedTeamList = rawCombinedTeamList.map((member) => {
+    const emailLower = (member.email || "").toLowerCase();
+    const prof = userProfilesMap[emailLower];
+    const resolvedPhoto =
+      (prof && prof.photoUrl) ||
+      (prof && prof.authPhotoUrl) ||
+      (currentUser &&
+      (currentUser.email || "").toLowerCase() === emailLower &&
+      currentUser.photoURL
+        ? currentUser.photoURL
+        : "");
+    return {
+      ...member,
+      name: (prof && prof.displayName) || member.name,
+      photoUrl: resolvedPhoto,
+    };
+  });
+
+  const currentEmailLower = (currentUser?.email || "").toLowerCase();
+  const currentUserProfile = userProfilesMap[currentEmailLower];
+  const currentUserPhoto =
+    (currentUserProfile && currentUserProfile.photoUrl) ||
+    (currentUserProfile && currentUserProfile.authPhotoUrl) ||
+    (currentUser && currentUser.photoURL ? currentUser.photoURL : "");
+
+  // Perbarui nama aktif saat profil mandiri / data staff berubah
   useEffect(() => {
-    if (!currentUser || isPrincipal) return;
-    const email = currentUser.email ? currentUser.email.toLowerCase() : "";
-    const matchedDb = activeFirestoreStaff.find((s) => s.email === email);
-    if (matchedDb) {
-      setReportName(matchedDb.name);
+    if (!currentUser) return;
+    const email = (currentUser.email || "").toLowerCase();
+    const prof = userProfilesMap[email];
+    if (prof && prof.displayName) {
+      setReportName(prof.displayName);
+      return;
     }
-  }, [currentUser, isPrincipal, firestoreStaff]);
+    if (isPrincipal) {
+      setReportName("Ar. M. Iswandi, ST., IAI. (Principal)");
+      return;
+    }
+    const matched = rawCombinedTeamList.find(
+      (s) => s.email.toLowerCase() === email
+    );
+    setReportName(
+      matched ? matched.name : currentUser.displayName || currentUser.email || ""
+    );
+  }, [currentUser, isPrincipal, firestoreStaff, userProfilesMap]);
+
+  // ============================================================================
+  // MONITOR REAL-TIME ABSENSI & IZIN SELURUH TIM HARI INI
+  // ============================================================================
+  useEffect(() => {
+    if (!currentUser) return;
+    const todayStr = getTodayDateStr();
+    const q = query(
+      collection(db, "attendance"),
+      where("date", "==", todayStr)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const map: { [email: string]: any } = {};
+        snapshot.forEach((dItem) => {
+          const data = dItem.data() as any;
+          const em = (data.email || "").toLowerCase();
+          if (!em) return;
+          const itemTime =
+            data.updatedAtMs ||
+            data.createdAtMs ||
+            (data.createdAt && data.createdAt.seconds
+              ? data.createdAt.seconds * 1000
+              : 0);
+          const existing = map[em];
+          if (!existing || itemTime >= (existing._sortMs || 0)) {
+            map[em] = { id: dItem.id, ...data, _sortMs: itemTime };
+          }
+        });
+
+        setTodayAttendanceMap(map);
+
+        const myRec = map[currentEmailLower];
+        if (myRec) {
+          setAttendanceStatus((myRec.status as any) || "Belum Absen");
+          setAttendanceDocId(myRec.id);
+          setAttendanceReason(myRec.reason || "");
+        } else {
+          setAttendanceStatus("Belum Absen");
+          setAttendanceDocId(null);
+          setAttendanceReason("");
+        }
+      },
+      (error) => {
+        console.error("Gagal memantau absensi harian:", error);
+      }
+    );
+    return () => unsub();
+  }, [currentUser, currentEmailLower]);
 
   // ============================================================================
   // HITUNG JUMLAH PESAN CHAT PER PROYEK (REAL-TIME)
@@ -504,42 +755,6 @@ export default function App() {
   };
 
   useEffect(() => {
-    const checkTodayAttendance = async () => {
-      if (!currentUser) return;
-      try {
-        const d = new Date();
-        const m = d.getMonth() + 1;
-        const day = d.getDate();
-        const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${
-          day < 10 ? "0" + day : day
-        }`;
-
-        const email = currentUser.email;
-        const q = query(collection(db, "attendance"));
-        const querySnapshot = await getDocs(q);
-
-        let foundStatus = "Belum Absen";
-        let foundDocId = null;
-
-        querySnapshot.forEach((dItem) => {
-          const data = dItem.data();
-          if (data.email === email && data.date === todayStr) {
-            foundStatus = data.status;
-            foundDocId = dItem.id;
-          }
-        });
-
-        setAttendanceStatus(foundStatus as any);
-        setAttendanceDocId(foundDocId);
-      } catch (error) {
-        console.error("Gagal mengecek absensi harian:", error);
-      }
-    };
-
-    checkTodayAttendance();
-  }, [currentUser]);
-
-  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         setCurrentUser(user);
@@ -549,11 +764,8 @@ export default function App() {
           email === "miswandi.lubis2@gmail.com"
         ) {
           setIsPrincipal(true);
-          setReportName("Ar. M. Iswandi, ST., IAI. (Principal)");
         } else {
           setIsPrincipal(false);
-          const matched = staffList.find((i) => i.email === email);
-          setReportName(matched ? matched.name : email);
         }
       } else {
         setCurrentUser(null);
@@ -593,6 +805,89 @@ export default function App() {
       setCurrentView("landing");
     } catch (error) {
       console.error("Gagal keluar:", error);
+    }
+  };
+
+  // ============================================================================
+  // FUNGSI EDIT PROFIL MANDIRI (GANTI NAMA & FOTO PROFIL)
+  // ============================================================================
+  const openEditProfileModal = () => {
+    setEditProfileName(reportName || currentUser?.email || "");
+    setEditProfilePhoto(
+      (currentUserProfile && currentUserProfile.photoUrl) || ""
+    );
+    setShowProfileModal(true);
+  };
+
+  const handleUploadAvatarFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const compressed = await compressAvatarImage(file);
+      setEditProfilePhoto(compressed);
+    } catch (err) {
+      console.error(err);
+      alert("Gagal memproses foto profil. Gunakan format JPG, PNG, atau WEBP.");
+    }
+    e.target.value = "";
+  };
+
+  const handleSaveOwnProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !currentEmailLower) return;
+    const trimmedName = editProfileName.trim();
+    if (!trimmedName) {
+      alert("Nama tampilan tidak boleh kosong.");
+      return;
+    }
+    try {
+      setSavingProfile(true);
+      await setDoc(
+        doc(db, "user_profiles", currentEmailLower),
+        {
+          email: currentEmailLower,
+          displayName: trimmedName,
+          photoUrl: editProfilePhoto.trim(),
+          authPhotoUrl:
+            currentUser.photoURL ||
+            (currentUserProfile && currentUserProfile.authPhotoUrl) ||
+            "",
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      // Sinkronkan displayName ke Firebase Auth
+      try {
+        await updateProfile(currentUser, { displayName: trimmedName });
+      } catch (authErr) {
+        console.error("Info sinkron displayName Auth:", authErr);
+      }
+
+      // Jika anggota sudah ada di koleksi studio_staff, ikut perbarui namanya
+      const staffDoc = firestoreStaff.find(
+        (s) => (s.email || "").toLowerCase() === currentEmailLower
+      );
+      if (staffDoc && staffDoc.id) {
+        try {
+          await updateDoc(doc(db, "studio_staff", staffDoc.id), {
+            name: trimmedName,
+          });
+        } catch (staffErr) {
+          console.error("Info sinkron nama studio_staff:", staffErr);
+        }
+      }
+
+      setReportName(trimmedName);
+      setShowProfileModal(false);
+      alert("Profil & foto berhasil diperbarui!");
+    } catch (err) {
+      console.error("Gagal menyimpan profil:", err);
+      alert("Gagal menyimpan perubahan profil. Coba lagi.");
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -684,7 +979,6 @@ export default function App() {
     }
   };
 
-  // UBAH WARNA TULISAN NAMA PROYEK LANGSUNG DARI KARTU
   const handleUpdateProjectColor = async (
     projectId: string,
     colorHex: string
@@ -704,7 +998,6 @@ export default function App() {
     }
   };
 
-  // PINDAHKAN PROYEK ANTAR KOLOM KANBAN (DRAG & DROP / TOMBOL PANAH)
   const handleMoveProjectPhase = async (
     projectId: string,
     targetPhaseId: WorkflowPhaseId
@@ -1048,28 +1341,43 @@ export default function App() {
     }
   };
 
+  // ============================================================================
+  // FUNGSI ABSEN CHECK-IN, CHECK-OUT & IZIN TIDAK HADIR HARI INI
+  // ============================================================================
   const handleClockIn = async () => {
     try {
       setLoading(true);
       const d = new Date();
-      const m = d.getMonth() + 1;
-      const day = d.getDate();
-      const todayStr = `${d.getFullYear()}-${m < 10 ? "0" + m : m}-${
-        day < 10 ? "0" + day : day
-      }`;
-
-      const docRef = await addDoc(collection(db, "attendance"), {
-        name: isPrincipal
-          ? "Ar. M. Iswandi, ST., IAI. (Principal)"
-          : reportName || currentUser?.email,
-        email: currentUser?.email,
+      const todayStr = getTodayDateStr();
+      const nowMs = d.getTime();
+      const payload = {
+        name: reportName || currentUser?.email,
+        email: currentEmailLower,
         status: "Hadir",
+        reason: "",
         date: todayStr,
         timestamp: d.toLocaleString("id-ID"),
-        createdAt: serverTimestamp(),
-      });
-      setAttendanceDocId(docRef.id);
+        checkInTime: d.toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        updatedAtMs: nowMs,
+      };
+
+      if (attendanceDocId) {
+        await updateDoc(doc(db, "attendance", attendanceDocId), payload);
+      } else {
+        const docRef = await addDoc(collection(db, "attendance"), {
+          ...payload,
+          createdAtMs: nowMs,
+          createdAt: serverTimestamp(),
+        });
+        setAttendanceDocId(docRef.id);
+      }
+
       setAttendanceStatus("Hadir");
+      setAttendanceReason("");
+      setShowLeaveTab(false);
       alert("Absen Masuk berhasil dicatat!");
     } catch (error) {
       console.error("Gagal absen:", error);
@@ -1082,10 +1390,16 @@ export default function App() {
     if (!attendanceDocId) return;
     try {
       setLoading(true);
+      const d = new Date();
       const absensiRef = doc(db, "attendance", attendanceDocId);
       await updateDoc(absensiRef, {
         status: "Selesai",
-        checkOutTime: new Date().toLocaleString("id-ID"),
+        checkOutTime: d.toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        checkOutFull: d.toLocaleString("id-ID"),
+        updatedAtMs: d.getTime(),
       });
       setAttendanceStatus("Selesai");
       alert("Absen Pulang berhasil dicatat! Selamat beristirahat.");
@@ -1096,6 +1410,137 @@ export default function App() {
     }
   };
 
+  const handleSubmitLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanReason = leaveReasonInput.trim();
+    if (!cleanReason) {
+      alert("Mohon tuliskan alasan tidak dapat hadir / bekerja hari ini.");
+      return;
+    }
+    try {
+      setLoading(true);
+      const d = new Date();
+      const todayStr = getTodayDateStr();
+      const nowMs = d.getTime();
+      const payload = {
+        name: reportName || currentUser?.email,
+        email: currentEmailLower,
+        status: "Izin",
+        reason: cleanReason,
+        date: todayStr,
+        timestamp: d.toLocaleString("id-ID"),
+        leaveTime: d.toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        updatedAtMs: nowMs,
+      };
+
+      if (attendanceDocId) {
+        await updateDoc(doc(db, "attendance", attendanceDocId), payload);
+      } else {
+        const docRef = await addDoc(collection(db, "attendance"), {
+          ...payload,
+          createdAtMs: nowMs,
+          createdAt: serverTimestamp(),
+        });
+        setAttendanceDocId(docRef.id);
+      }
+
+      setAttendanceStatus("Izin");
+      setAttendanceReason(cleanReason);
+      setLeaveReasonInput("");
+      setShowLeaveTab(false);
+      alert("Keterangan izin tidak hadir hari ini berhasil dicatat.");
+    } catch (error) {
+      console.error("Gagal mencatat izin:", error);
+      alert("Gagal menyimpan izin. Coba lagi.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Daftar lengkap tim beserta status kehadiran hari ini (untuk Dashboard & Tab Tim Studio)
+  const teamWithTodayStatus = combinedTeamList.map((member) => {
+    const emailLower = (member.email || "").toLowerCase();
+    const rec = todayAttendanceMap[emailLower];
+    const status: "Hadir" | "Izin" | "Selesai" | "Belum Absen" =
+      rec &&
+      (rec.status === "Hadir" ||
+        rec.status === "Izin" ||
+        rec.status === "Selesai")
+        ? rec.status
+        : "Belum Absen";
+    return {
+      ...member,
+      todayStatus: status,
+      todayReason: rec ? rec.reason || "" : "",
+      todayCheckIn: rec ? rec.checkInTime || rec.timestamp || "" : "",
+      todayCheckOut: rec ? rec.checkOutTime || "" : "",
+      todayLeaveTime: rec ? rec.leaveTime || rec.timestamp || "" : "",
+    };
+  });
+
+  const workingCount = teamWithTodayStatus.filter(
+    (m) => m.todayStatus === "Hadir"
+  ).length;
+  const leaveCount = teamWithTodayStatus.filter(
+    (m) => m.todayStatus === "Izin"
+  ).length;
+  const finishedCount = teamWithTodayStatus.filter(
+    (m) => m.todayStatus === "Selesai"
+  ).length;
+  const notCheckedInCount = teamWithTodayStatus.filter(
+    (m) => m.todayStatus === "Belum Absen"
+  ).length;
+
+  const filteredTeamStatusList =
+    teamStatusFilter === "all"
+      ? teamWithTodayStatus
+      : teamWithTodayStatus.filter((m) => m.todayStatus === teamStatusFilter);
+
+  const todayFormattedIndo = new Date().toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
+  const renderStatusBadge = (
+    status: "Hadir" | "Izin" | "Selesai" | "Belum Absen"
+  ) => {
+    if (status === "Hadir") {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-semibold px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+          Sedang Bekerja
+        </span>
+      );
+    }
+    if (status === "Izin") {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-semibold px-2.5 py-1 bg-rose-50 text-rose-800 border border-rose-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+          Izin Tidak Bekerja
+        </span>
+      );
+    }
+    if (status === "Selesai") {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-semibold px-2.5 py-1 bg-neutral-100 text-neutral-700 border border-neutral-300">
+          <span className="w-1.5 h-1.5 rounded-full bg-neutral-500" />
+          Shift Selesai
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-medium px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200">
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+        Belum Absen
+      </span>
+    );
+  };
+
   const activeAssistanceProject = assistanceProjectId
     ? projectsList.find((p) => p.id === assistanceProjectId) || null
     : null;
@@ -1104,9 +1549,6 @@ export default function App() {
     ? projectsList.find((p) => p.id === whiteboardProjectId) || null
     : null;
 
-  const currentEmailLower = (currentUser?.email || "").toLowerCase();
-
-  // Filter daftar proyek untuk Kanban & Grid
   const filteredProjectsList = projectsList.filter((project) => {
     const phaseId = inferWorkflowPhase(project);
     const assignedList: string[] = Array.isArray(project.assignedEmails)
@@ -1812,7 +2254,7 @@ export default function App() {
         </button>
       </div>
 
-      {/* NAVIGASI DESKTOP (BISA DISEMBUNYIKAN UNTUK TAMPILAN LUAS) */}
+      {/* NAVIGASI DESKTOP */}
       {sidebarOpen && (
         <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex shrink-0">
           <div className="p-6">
@@ -1932,15 +2374,30 @@ export default function App() {
             </nav>
           </div>
 
-          <div className="p-6 border-t border-neutral-800 space-y-4">
-            <div className="overflow-hidden">
-              <p className="text-xs font-medium text-white truncate">
-                {currentUser?.email}
-              </p>
-              <p className="text-[10px] text-neutral-500">
-                {isPrincipal ? "Principal Architect" : "Studio Staff / Intern"}
-              </p>
+          {/* KARTU PROFIL DI BAWAH SIDEBAR + TOMBOL EDIT PROFIL */}
+          <div className="p-6 border-t border-neutral-800 space-y-3">
+            <div className="flex items-center gap-3">
+              <UserAvatar
+                name={reportName || currentUser?.email || "User"}
+                photoUrl={currentUserPhoto}
+                sizeClass="w-10 h-10 text-xs"
+              />
+              <div className="overflow-hidden flex-1">
+                <p className="text-xs font-semibold text-white truncate">
+                  {reportName || currentUser?.email}
+                </p>
+                <p className="text-[10px] text-neutral-400 truncate">
+                  {currentUser?.email}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={openEditProfileModal}
+              className="w-full border border-neutral-700 hover:border-white text-neutral-300 hover:text-white py-1.5 text-[10px] uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Camera size={12} /> Edit Profil & Foto
+            </button>
             <button
               onClick={handleLogout}
               className="w-full border border-neutral-700 hover:border-rose-500 text-neutral-400 hover:text-rose-400 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
@@ -1973,99 +2430,374 @@ export default function App() {
               className="h-8 object-contain pointer-events-none"
             />
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openEditProfileModal}
+              className="bg-white hover:bg-neutral-100 text-neutral-800 px-3 py-1.5 text-xs border border-neutral-300 inline-flex items-center gap-2 cursor-pointer"
+              title="Ubah nama atau foto profil"
+            >
+              <UserAvatar
+                name={reportName || currentUser?.email || "User"}
+                photoUrl={currentUserPhoto}
+                sizeClass="w-5 h-5 text-[9px]"
+              />
+              <span className="hidden sm:inline max-w-[140px] truncate font-medium">
+                {reportName || currentUser?.email}
+              </span>
+              <Edit2 size={12} className="text-neutral-400" />
+            </button>
             <button
               onClick={() => setCurrentView("landing")}
-              className="bg-white hover:bg-neutral-100 text-neutral-900 px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 transition-all cursor-pointer"
+              className="bg-white hover:bg-neutral-100 text-neutral-900 px-3.5 py-2 text-xs uppercase tracking-wider border border-neutral-300 transition-all cursor-pointer"
             >
-              Public Website ↗
+              Public Web ↗
             </button>
           </div>
         </header>
 
+        {/* ================================================================ */}
+        {/* TAB DASHBOARD: ABSEN + TAB IZIN + PROFIL SAYA + MONITORING TIM   */}
+        {/* ================================================================ */}
         {activeTab === "dashboard" && (
           <div className="space-y-6">
-            <div className="bg-white p-6 border border-neutral-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-              <div>
-                <h3 className="text-base font-semibold text-neutral-900">
-                  Absensi Kehadiran Harian
-                </h3>
-                <p className="text-xs text-neutral-500 mt-1">
-                  Akun:{" "}
-                  <span className="font-medium text-neutral-900">
-                    {currentUser?.email}
-                  </span>
-                </p>
-                <p className="text-xs font-medium text-emerald-700 mt-2">
-                  Status:{" "}
-                  {attendanceStatus === "Hadir"
-                    ? "Hadir (Sedang Bekerja)"
-                    : attendanceStatus}
-                </p>
+            {/* BARIS 1: ABSENSI HARIAN & TAB IZIN + KARTU PROFIL MANDIRI */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* KIRI: ABSENSI HARIAN + TAB IZIN TIDAK HADIR */}
+              <div className="lg:col-span-8 bg-white border border-neutral-200 flex flex-col justify-between">
+                <div className="p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 block">
+                      {todayFormattedIndo}
+                    </span>
+                    <h3 className="text-base font-semibold text-neutral-900 mt-0.5">
+                      Absensi Kehadiran Harian
+                    </h3>
+                    <p className="text-xs text-neutral-500 mt-1">
+                      Nama:{" "}
+                      <span className="font-medium text-neutral-900">
+                        {reportName || currentUser?.email}
+                      </span>
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      {renderStatusBadge(attendanceStatus)}
+                      {attendanceStatus === "Izin" && attendanceReason && (
+                        <span className="text-xs text-rose-700 bg-rose-50 px-2.5 py-0.5 border border-rose-200">
+                          Alasan: {attendanceReason}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                    {attendanceStatus === "Belum Absen" && (
+                      <button
+                        onClick={handleClockIn}
+                        disabled={loading}
+                        className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex justify-center items-center gap-2 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Clock size={16} />{" "}
+                        {loading ? "Menyimpan..." : "Check-In Absen"}
+                      </button>
+                    )}
+                    {attendanceStatus === "Hadir" && (
+                      <button
+                        onClick={handleClockOut}
+                        disabled={loading}
+                        className="bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex justify-center items-center gap-2 disabled:opacity-50 cursor-pointer"
+                      >
+                        <LogOut size={16} />{" "}
+                        {loading ? "Menyimpan..." : "Check-Out Pulang"}
+                      </button>
+                    )}
+                    {attendanceStatus === "Izin" && (
+                      <button
+                        onClick={handleClockIn}
+                        disabled={loading}
+                        className="border border-neutral-900 bg-white hover:bg-neutral-900 hover:text-white text-neutral-900 px-4 py-2 text-[11px] uppercase tracking-wider font-medium transition-all flex justify-center items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Clock size={14} /> Ubah ke Hadir
+                      </button>
+                    )}
+                    {attendanceStatus === "Selesai" && (
+                      <span className="px-5 py-2.5 text-xs uppercase tracking-wider font-medium text-neutral-500 bg-neutral-100 border border-neutral-200 flex justify-center items-center gap-2">
+                        <CheckCircle2 size={16} /> Shift Selesai
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* TAB IZIN TIDAK BISA HADIR / BEKERJA HARI INI (DI BAWAH ABSEN) */}
+                <div className="border-t border-neutral-200 bg-neutral-50">
+                  <button
+                    type="button"
+                    onClick={() => setShowLeaveTab((prev) => !prev)}
+                    className="w-full px-6 py-3 flex items-center justify-between text-left hover:bg-neutral-100 transition-colors cursor-pointer"
+                  >
+                    <span className="text-xs font-medium text-rose-700 flex items-center gap-2">
+                      <AlertCircle size={15} />
+                      Izin Tidak Bisa Hadir / Bekerja Hari Ini
+                    </span>
+                    <span className="text-[10px] uppercase tracking-wider text-neutral-500 flex items-center gap-1">
+                      {showLeaveTab ? "Tutup Form" : "Isi Alasan Izin"}
+                      {showLeaveTab ? (
+                        <ChevronUp size={14} />
+                      ) : (
+                        <ChevronDown size={14} />
+                      )}
+                    </span>
+                  </button>
+
+                  {showLeaveTab && (
+                    <form
+                      onSubmit={handleSubmitLeave}
+                      className="px-6 pb-5 pt-2 border-t border-neutral-200 bg-white space-y-3"
+                    >
+                      <div>
+                        <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+                          Alasan Tidak Bisa Hadir / Bekerja Hari Ini
+                        </label>
+                        <textarea
+                          rows={2}
+                          required
+                          value={leaveReasonInput}
+                          onChange={(e) => setLeaveReasonInput(e.target.value)}
+                          placeholder="Contoh: Sakit demam, urusan keluarga mendesak, atau jadwal bimbingan/ujian kampus..."
+                          className="w-full px-3.5 py-2 border border-neutral-300 text-xs sm:text-sm focus:outline-none focus:border-neutral-900"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowLeaveTab(false)}
+                          className="px-3.5 py-2 text-[11px] uppercase tracking-wider border border-neutral-300 text-neutral-600 hover:bg-neutral-100 cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="px-4 py-2 text-[11px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Send size={13} />
+                          {loading ? "Menyimpan..." : "Kirim Izin Hari Ini"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center w-full md:w-auto">
-                {attendanceStatus === "Belum Absen" && (
-                  <button
-                    onClick={handleClockIn}
-                    disabled={loading}
-                    className="w-full md:w-auto bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex justify-center items-center gap-2 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Clock size={16} />{" "}
-                    {loading ? "Menyimpan..." : "Check-In Absen"}
-                  </button>
-                )}
-                {attendanceStatus === "Hadir" && (
-                  <button
-                    onClick={handleClockOut}
-                    disabled={loading}
-                    className="w-full md:w-auto bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 text-xs uppercase tracking-wider font-medium transition-all flex justify-center items-center gap-2 disabled:opacity-50 cursor-pointer"
-                  >
-                    <LogOut size={16} />{" "}
-                    {loading ? "Menyimpan..." : "Check-Out Pulang"}
-                  </button>
-                )}
-                {attendanceStatus === "Selesai" && (
-                  <span className="w-full md:w-auto px-5 py-2.5 text-xs uppercase tracking-wider font-medium text-neutral-500 bg-neutral-100 border border-neutral-200 flex justify-center items-center gap-2">
-                    <CheckCircle2 size={16} /> Shift Selesai
-                  </span>
-                )}
+
+              {/* KANAN: KARTU PROFIL SAYA (GANTI FOTO & NAMA) */}
+              <div className="lg:col-span-4 bg-white border border-neutral-200 p-6 flex flex-col justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="relative">
+                    <UserAvatar
+                      name={reportName || currentUser?.email || "User"}
+                      photoUrl={currentUserPhoto}
+                      sizeClass="w-16 h-16 text-base"
+                    />
+                    <button
+                      type="button"
+                      onClick={openEditProfileModal}
+                      title="Ganti foto profil"
+                      className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white flex items-center justify-center border-2 border-white cursor-pointer"
+                    >
+                      <Camera size={12} />
+                    </button>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] uppercase tracking-wider text-neutral-400 block">
+                      Profil Akun Saya
+                    </span>
+                    <h4 className="text-sm font-semibold text-neutral-900 truncate mt-0.5">
+                      {reportName || currentUser?.email}
+                    </h4>
+                    <p className="text-xs text-neutral-500 truncate">
+                      {currentUser?.email}
+                    </p>
+                    <p className="text-[10px] font-medium text-neutral-700 mt-1 flex items-center gap-1">
+                      <ShieldCheck size={12} />
+                      {isPrincipal
+                        ? "Principal Architect"
+                        : "Staff / Intern Verified"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={openEditProfileModal}
+                  className="w-full border border-neutral-900 text-neutral-900 hover:bg-neutral-900 hover:text-white py-2 text-[11px] uppercase tracking-wider font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Edit2 size={13} /> Ganti Nama / Foto Profil
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="bg-white p-6 border border-neutral-200">
+            {/* BARIS 2: 4 KARTU RINGKASAN STUDIO */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 border border-neutral-200">
                 <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
-                  Proyek Desain Aktif
+                  Proyek Aktif
                 </span>
-                <p className="text-3xl font-light text-neutral-900 mt-2">
+                <p className="text-2xl md:text-3xl font-light text-neutral-900 mt-1.5">
                   {
                     projectsList.filter((p) => inferWorkflowPhase(p) !== "done")
                       .length
                   }
-                  <span className="text-sm text-neutral-400 ml-2">
-                    / {projectsList.length} total
+                  <span className="text-xs text-neutral-400 ml-1.5">
+                    / {projectsList.length}
                   </span>
                 </p>
               </div>
-              <div className="bg-white p-6 border border-neutral-200">
+              <div className="bg-white p-5 border border-neutral-200">
+                <span className="text-[10px] font-semibold text-emerald-700 uppercase tracking-wider">
+                  Sedang Bekerja
+                </span>
+                <p className="text-2xl md:text-3xl font-light text-emerald-700 mt-1.5">
+                  {workingCount}
+                  <span className="text-xs text-neutral-400 ml-1.5">Orang</span>
+                </p>
+              </div>
+              <div className="bg-white p-5 border border-neutral-200">
+                <span className="text-[10px] font-semibold text-rose-700 uppercase tracking-wider">
+                  Izin Tidak Hadir
+                </span>
+                <p className="text-2xl md:text-3xl font-light text-rose-700 mt-1.5">
+                  {leaveCount}
+                  <span className="text-xs text-neutral-400 ml-1.5">Orang</span>
+                </p>
+              </div>
+              <div className="bg-white p-5 border border-neutral-200">
                 <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
                   Total Tim Studio
                 </span>
-                <p className="text-3xl font-light text-neutral-900 mt-2">
-                  {combinedTeamList.length} Orang
+                <p className="text-2xl md:text-3xl font-light text-neutral-900 mt-1.5">
+                  {combinedTeamList.length}
+                  <span className="text-xs text-neutral-400 ml-1.5">Orang</span>
                 </p>
               </div>
-              <div className="bg-white p-6 border border-neutral-200">
-                <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
-                  Status Akses
-                </span>
-                <p className="text-sm font-semibold text-neutral-900 mt-3 flex items-center gap-1.5">
-                  <ShieldCheck size={16} />{" "}
-                  {isPrincipal
-                    ? "Full Admin (Principal)"
-                    : "Staff / Intern Verified"}
-                </p>
+            </div>
+
+            {/* BARIS 3: MONITORING STATUS KEHADIRAN & IZIN TIM HARI INI */}
+            <div className="bg-white border border-neutral-200">
+              <div className="p-5 md:p-6 border-b border-neutral-200 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+                <div>
+                  <h3 className="text-base font-semibold text-neutral-900">
+                    Status Kehadiran Tim Studio & Magang Hari Ini
+                  </h3>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    Pantau langsung siapa yang sedang bekerja, izin tidak hadir
+                    beserta alasannya, selesai shift, atau belum absen (
+                    {todayFormattedIndo}).
+                  </p>
+                </div>
+
+                {/* FILTER STATUS KEHADIRAN */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    {
+                      id: "all",
+                      label: `Semua (${teamWithTodayStatus.length})`,
+                    },
+                    { id: "Hadir", label: `Bekerja (${workingCount})` },
+                    { id: "Izin", label: `Izin (${leaveCount})` },
+                    { id: "Selesai", label: `Selesai (${finishedCount})` },
+                    {
+                      id: "Belum Absen",
+                      label: `Belum Absen (${notCheckedInCount})`,
+                    },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTeamStatusFilter(tab.id as any)}
+                      className={`px-3 py-1.5 text-[11px] border cursor-pointer transition-all ${
+                        teamStatusFilter === tab.id
+                          ? "bg-neutral-900 text-white border-neutral-900 font-medium"
+                          : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {filteredTeamStatusList.length === 0 ? (
+                <div className="p-10 text-center text-xs text-neutral-400">
+                  Tidak ada anggota dengan status "{teamStatusFilter}" hari ini.
+                </div>
+              ) : (
+                <div className="p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {filteredTeamStatusList.map((member) => (
+                    <div
+                      key={member.email}
+                      className={`p-4 border flex flex-col justify-between gap-3 transition-all ${
+                        member.todayStatus === "Hadir"
+                          ? "border-emerald-200 bg-emerald-50/20"
+                          : member.todayStatus === "Izin"
+                          ? "border-rose-200 bg-rose-50/30"
+                          : "border-neutral-200 bg-white"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <UserAvatar
+                            name={member.name}
+                            photoUrl={member.photoUrl}
+                            sizeClass="w-11 h-11 text-xs"
+                          />
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-semibold text-neutral-900 truncate">
+                              {member.name}
+                            </h4>
+                            <p className="text-[11px] text-neutral-500 truncate">
+                              {member.role}
+                            </p>
+                            <p className="text-[10px] text-neutral-400 truncate mt-0.5">
+                              Proyek: {member.project}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-neutral-200/70">
+                        <div className="flex items-center justify-between gap-2">
+                          {renderStatusBadge(member.todayStatus)}
+                          {member.todayStatus === "Hadir" &&
+                            member.todayCheckIn && (
+                              <span className="text-[10px] text-neutral-500">
+                                Masuk: {member.todayCheckIn}
+                              </span>
+                            )}
+                          {member.todayStatus === "Selesai" &&
+                            member.todayCheckOut && (
+                              <span className="text-[10px] text-neutral-500">
+                                Pulang: {member.todayCheckOut}
+                              </span>
+                            )}
+                          {member.todayStatus === "Izin" &&
+                            member.todayLeaveTime && (
+                              <span className="text-[10px] text-neutral-500">
+                                {member.todayLeaveTime}
+                              </span>
+                            )}
+                        </div>
+
+                        {member.todayStatus === "Izin" && (
+                          <div className="text-xs text-rose-800 bg-white border border-rose-200 p-2.5">
+                            <span className="text-[10px] uppercase tracking-wider font-semibold text-rose-600 block mb-0.5">
+                              Alasan Izin:
+                            </span>
+                            {member.todayReason || "Tidak ada keterangan"}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2367,7 +3099,6 @@ export default function App() {
         {/* ================================================================ */}
         {activeTab === "projects" && (
           <div className="space-y-5">
-            {/* HEADER KONTROL KANBAN / FILTER / SEARCH */}
             <div className="bg-white border border-neutral-200 p-4 md:p-5 space-y-4">
               <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
                 <div>
@@ -2430,7 +3161,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* FILTER PILL */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-neutral-100">
                 <div className="flex flex-wrap gap-1.5">
                   {[
@@ -2469,7 +3199,8 @@ export default function App() {
                 </div>
                 <span className="text-[11px] text-neutral-400">
                   Klik ikon <strong>(i)</strong> untuk SOP fase
-                  {isPrincipal && " • Klik ikon palet di kartu untuk ubah warna nama proyek"}
+                  {isPrincipal &&
+                    " • Klik ikon palet di kartu untuk ubah warna nama proyek"}
                 </span>
               </div>
             </div>
@@ -2479,7 +3210,6 @@ export default function App() {
                 Memuat data proyek...
               </div>
             ) : projectViewMode === "kanban" ? (
-              /* PAPAN KANBAN HORIZONTAL 7 KOLOM */
               <div className="flex gap-4 overflow-x-auto pb-6 items-start">
                 {WORKFLOW_PHASES.map((phase, phaseIdx) => {
                   const phaseProjects = filteredProjectsList.filter(
@@ -2519,7 +3249,6 @@ export default function App() {
                           : "bg-neutral-100/90 border-neutral-200"
                       }`}
                     >
-                      {/* HEADER KOLOM */}
                       <div className="p-3.5 border-b border-neutral-200/80 bg-neutral-100 rounded-t-md space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -2567,7 +3296,6 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* ISI KARTU PROYEK DI KOLOM */}
                       <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
                         {phaseProjects.length === 0 ? (
                           <div className="py-8 px-3 text-center text-[11px] text-neutral-400 border border-dashed border-neutral-300/80 rounded bg-white/40">
@@ -2594,10 +3322,37 @@ export default function App() {
                             const doneCount = tasksArr.filter(
                               (t: any) => t.status === "done"
                             ).length;
-                            const teamMembers = (project.team || "Tim Studio")
-                              .split(/[,&]+/)
-                              .map((s: string) => s.trim())
-                              .filter((s: string) => s !== "");
+
+                            // Cocokkan avatar anggota proyek dari assignedEmails atau nama
+                            const avatarMembers =
+                              assignedList.length > 0
+                                ? assignedList.map((em) => {
+                                    const found = combinedTeamList.find(
+                                      (m) => m.email.toLowerCase() === em
+                                    );
+                                    return found
+                                      ? {
+                                          name: found.name,
+                                          photoUrl: found.photoUrl,
+                                        }
+                                      : { name: em, photoUrl: "" };
+                                  })
+                                : (project.team || "Tim Studio")
+                                    .split(/[,&]+/)
+                                    .map((s: string) => s.trim())
+                                    .filter((s: string) => s !== "")
+                                    .map((n: string) => {
+                                      const found = combinedTeamList.find(
+                                        (m) =>
+                                          m.name
+                                            .toLowerCase()
+                                            .indexOf(n.toLowerCase()) !== -1
+                                      );
+                                      return {
+                                        name: found ? found.name : n,
+                                        photoUrl: found ? found.photoUrl : "",
+                                      };
+                                    });
 
                             const prevPhase =
                               phaseIdx > 0
@@ -2633,7 +3388,6 @@ export default function App() {
                                     : ""
                                 }`}
                               >
-                                {/* Baris Tag Paket, Tombol Warna & Pantau */}
                                 <div className="flex items-center justify-between gap-1.5">
                                   <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 bg-neutral-900 text-white font-semibold rounded-sm truncate">
                                     {project.packageLabel || project.category}
@@ -2666,7 +3420,6 @@ export default function App() {
                                   </div>
                                 </div>
 
-                                {/* PILIHAN WARNA INLINE NAMA PROYEK */}
                                 {isPrincipal && isColorOpen && (
                                   <div
                                     onClick={(e) => e.stopPropagation()}
@@ -2728,7 +3481,6 @@ export default function App() {
                                   </div>
                                 )}
 
-                                {/* Judul Proyek (Dengan Warna Kustom) */}
                                 <div
                                   onClick={() =>
                                     setAssistanceProjectId(project.id)
@@ -2748,7 +3500,6 @@ export default function App() {
                                   )}
                                 </div>
 
-                                {/* Progress Bar & Indikator */}
                                 <div className="space-y-1.5">
                                   <div className="flex justify-between items-center text-[10px]">
                                     <span className="text-neutral-600 truncate pr-2">
@@ -2791,25 +3542,24 @@ export default function App() {
                                   </div>
                                 </div>
 
-                                {/* Avatar Inisial Tim & Tombol Pindah Tahap */}
                                 <div className="flex items-center justify-between pt-2 border-t border-neutral-100">
                                   <div
                                     className="flex items-center -space-x-1.5"
                                     title={`Tim: ${project.team}`}
                                   >
-                                    {teamMembers
+                                    {avatarMembers
                                       .slice(0, 4)
-                                      .map((memberName: string, i: number) => (
-                                        <span
+                                      .map((mem: any, i: number) => (
+                                        <UserAvatar
                                           key={i}
-                                          className="w-6 h-6 rounded-full bg-neutral-800 text-white text-[9px] font-semibold flex items-center justify-center border-2 border-white"
-                                        >
-                                          {getInitials(memberName)}
-                                        </span>
+                                          name={mem.name}
+                                          photoUrl={mem.photoUrl}
+                                          sizeClass="w-6 h-6 text-[9px] ring-2 ring-white"
+                                        />
                                       ))}
-                                    {teamMembers.length > 4 && (
+                                    {avatarMembers.length > 4 && (
                                       <span className="w-6 h-6 rounded-full bg-neutral-200 text-neutral-700 text-[9px] font-semibold flex items-center justify-center border-2 border-white">
-                                        +{teamMembers.length - 4}
+                                        +{avatarMembers.length - 4}
                                       </span>
                                     )}
                                   </div>
@@ -2858,7 +3608,6 @@ export default function App() {
                                   )}
                                 </div>
 
-                                {/* Aksi Cepat: Chat, Whiteboard, Drive */}
                                 <div className="flex items-center gap-1.5 pt-1">
                                   <button
                                     type="button"
@@ -2895,7 +3644,6 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* TOMBOL TAMBAH PROYEK DI BAWAH KOLOM (KHUSUS PRINCIPAL) */}
                       {isPrincipal && (
                         <div className="p-2.5 border-t border-neutral-200/70">
                           <button
@@ -2915,7 +3663,6 @@ export default function App() {
                 })}
               </div>
             ) : (
-              /* TAMPILAN GRID KLASIK */
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredProjectsList.map((project) => {
                   const msgCount = assistanceCounts[project.id] || 0;
@@ -3179,7 +3926,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* PILIHAN WARNA NAMA PROYEK */}
                 <div>
                   <label className="block text-xs text-neutral-600 mb-1.5">
                     Warna Tulisan Nama Proyek
@@ -3299,41 +4045,109 @@ export default function App() {
           </div>
         )}
 
+        {/* ================================================================ */}
+        {/* TAB TIM STUDIO (ADMIN): DAFTAR ANGGOTA + FOTO + STATUS HARI INI  */}
+        {/* ================================================================ */}
         {activeTab === "admin" && (
-          <div className="bg-white border border-neutral-200">
-            <div className="p-6 border-b border-neutral-200 flex justify-between items-center">
-              <div>
-                <h3 className="text-base font-semibold text-neutral-900">
-                  Daftar Tim Studio Atelier Duasisi
-                </h3>
-                <p className="text-xs text-neutral-500">
-                  Karyawan dan tim magang aktif (otomatis tersinkron dengan
-                  Staff Studio)
-                </p>
-              </div>
-              <span className="text-xs font-medium px-3 py-1 bg-neutral-100 text-neutral-800">
-                Total: {combinedTeamList.length} Orang
-              </span>
-            </div>
-            <div className="divide-y divide-neutral-200">
-              {combinedTeamList.map((staff) => (
-                <div
-                  key={staff.id}
-                  className="p-4 px-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 hover:bg-neutral-50"
-                >
-                  <div>
-                    <h4 className="font-medium text-sm text-neutral-900">
-                      {staff.name}
-                    </h4>
-                    <p className="text-xs text-neutral-500">
-                      {staff.email} • {staff.role}
-                    </p>
-                  </div>
-                  <span className="text-xs px-3 py-1 bg-neutral-100 text-neutral-800 border border-neutral-200">
-                    {staff.project}
-                  </span>
+          <div className="space-y-5">
+            <div className="bg-white border border-neutral-200">
+              <div className="p-6 border-b border-neutral-200 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+                <div>
+                  <h3 className="text-base font-semibold text-neutral-900">
+                    Daftar Tim Studio & Status Kehadiran Hari Ini
+                  </h3>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    Menampilkan foto profil, nama terbaru, proyek yang dipegang,
+                    serta status sedang bekerja / izin hari ini (
+                    {todayFormattedIndo}).
+                  </p>
                 </div>
-              ))}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    {
+                      id: "all",
+                      label: `Semua (${teamWithTodayStatus.length})`,
+                    },
+                    { id: "Hadir", label: `Bekerja (${workingCount})` },
+                    { id: "Izin", label: `Izin (${leaveCount})` },
+                    { id: "Selesai", label: `Selesai (${finishedCount})` },
+                    {
+                      id: "Belum Absen",
+                      label: `Belum Absen (${notCheckedInCount})`,
+                    },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTeamStatusFilter(tab.id as any)}
+                      className={`px-3 py-1.5 text-[11px] border cursor-pointer transition-all ${
+                        teamStatusFilter === tab.id
+                          ? "bg-neutral-900 text-white border-neutral-900 font-medium"
+                          : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-neutral-200">
+                {filteredTeamStatusList.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-neutral-400">
+                    Tidak ada anggota dengan status "{teamStatusFilter}" hari
+                    ini.
+                  </div>
+                ) : (
+                  filteredTeamStatusList.map((staff) => (
+                    <div
+                      key={staff.email}
+                      className="p-4 px-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 hover:bg-neutral-50"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <UserAvatar
+                          name={staff.name}
+                          photoUrl={staff.photoUrl}
+                          sizeClass="w-11 h-11 text-xs"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="font-semibold text-sm text-neutral-900 truncate">
+                            {staff.name}
+                          </h4>
+                          <p className="text-xs text-neutral-500 truncate">
+                            {staff.email} • {staff.role}
+                          </p>
+                          {staff.todayStatus === "Izin" && (
+                            <p className="text-xs text-rose-700 mt-1 bg-rose-50 px-2.5 py-1 border border-rose-200 inline-block">
+                              <strong>Alasan Izin:</strong>{" "}
+                              {staff.todayReason || "Tidak ada keterangan"}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {renderStatusBadge(staff.todayStatus)}
+                        {staff.todayStatus === "Hadir" &&
+                          staff.todayCheckIn && (
+                            <span className="text-[11px] text-neutral-500">
+                              Masuk {staff.todayCheckIn}
+                            </span>
+                          )}
+                        {staff.todayStatus === "Selesai" &&
+                          staff.todayCheckOut && (
+                            <span className="text-[11px] text-neutral-500">
+                              Pulang {staff.todayCheckOut}
+                            </span>
+                          )}
+                        <span className="text-xs px-3 py-1 bg-neutral-100 text-neutral-800 border border-neutral-200">
+                          {staff.project}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -3441,7 +4255,7 @@ export default function App() {
           <StaffStudioManager
             isPrincipal={isPrincipal}
             currentUser={currentUser}
-            staffList={staffList}
+            staffList={combinedTeamList}
             projectsList={projectsList}
           />
         )}
@@ -3450,11 +4264,115 @@ export default function App() {
           <InternshipManager
             isPrincipal={isPrincipal}
             currentUser={currentUser}
-            staffList={staffList}
+            staffList={combinedTeamList}
             projectsList={projectsList}
           />
         )}
       </main>
+
+      {/* MODAL EDIT PROFIL MANDIRI (GANTI NAMA & FOTO PROFIL) */}
+      {showProfileModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-300 w-full max-w-md p-6 space-y-5 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
+              <div>
+                <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900">
+                  Edit Profil & Foto
+                </h4>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {currentUser?.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                className="text-neutral-400 hover:text-neutral-900 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveOwnProfile} className="space-y-5">
+              {/* PRATINJAU & UPLOAD FOTO PROFIL */}
+              <div className="flex flex-col items-center gap-3">
+                <UserAvatar
+                  name={editProfileName || currentUser?.email || "User"}
+                  photoUrl={
+                    editProfilePhoto ||
+                    (currentUserProfile && currentUserProfile.authPhotoUrl) ||
+                    (currentUser && currentUser.photoURL) ||
+                    ""
+                  }
+                  sizeClass="w-24 h-24 text-xl"
+                />
+
+                <input
+                  ref={avatarFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleUploadAvatarFile}
+                />
+
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => avatarFileInputRef.current?.click()}
+                    className="px-3.5 py-2 text-[11px] uppercase tracking-wider bg-neutral-900 hover:bg-neutral-800 text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload size={13} /> Pilih Foto dari Perangkat
+                  </button>
+                  {editProfilePhoto && (
+                    <button
+                      type="button"
+                      onClick={() => setEditProfilePhoto("")}
+                      className="px-3 py-2 text-[11px] uppercase tracking-wider border border-neutral-300 text-neutral-700 hover:bg-neutral-100 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw size={12} /> Bawaan Email
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10px] text-neutral-400 text-center">
+                  Jika dikosongkan, foto otomatis mengikuti foto bawaan email
+                  (atau inisial nama jika belum ada foto email).
+                </p>
+              </div>
+
+              {/* NAMA TAMPILAN MANDIRI */}
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">
+                  Nama Tampilan
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editProfileName}
+                  onChange={(e) => setEditProfileName(e.target.value)}
+                  placeholder="Masukkan nama lengkap atau nama panggilan"
+                  className="w-full px-3.5 py-2.5 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200">
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(false)}
+                  className="px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="px-5 py-2 text-xs uppercase tracking-wider bg-neutral-900 hover:bg-neutral-800 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {savingProfile ? "Menyimpan..." : "Simpan Profil"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* MODAL TAMBAH PROYEK CEPAT DARI KOLOM KANBAN (KHUSUS PRINCIPAL) */}
       {quickAddPhaseModal && isPrincipal && (
@@ -3677,10 +4595,7 @@ function ProjectUpdateCard({
     <div className="p-4 border border-neutral-200 bg-neutral-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
       <div className="w-full md:w-1/4 space-y-2">
         <div>
-          <h4
-            style={{ color: titleColor }}
-            className="font-semibold text-sm"
-          >
+          <h4 style={{ color: titleColor }} className="font-semibold text-sm">
             {project.name}
           </h4>
           <p className="text-xs text-neutral-500">
