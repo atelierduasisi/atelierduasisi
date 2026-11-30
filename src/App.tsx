@@ -29,6 +29,8 @@ import {
   LayoutGrid,
   Plus,
   Info,
+  Menu,
+  Palette,
   X,
 } from "lucide-react";
 import { db } from "./firebase";
@@ -63,6 +65,18 @@ import {
 } from "firebase/firestore";
 
 const auth = getAuth();
+
+const PROJECT_TITLE_COLORS = [
+  { hex: "#171717", label: "Hitam (Default)" },
+  { hex: "#b91c1c", label: "Merah" },
+  { hex: "#9a3412", label: "Cokelat Bata" },
+  { hex: "#a16207", label: "Oker / Emas" },
+  { hex: "#047857", label: "Hijau Emerald" },
+  { hex: "#0f766e", label: "Teal" },
+  { hex: "#1d4ed8", label: "Biru" },
+  { hex: "#6d28d9", label: "Ungu" },
+  { hex: "#be185d", label: "Magenta" },
+];
 
 function getInitials(name: string): string {
   const parts = (name || "").trim().split(/\s+/);
@@ -100,6 +114,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [attendanceStatus, setAttendanceStatus] = useState<
     "Belum Absen" | "Hadir" | "Selesai"
   >("Belum Absen");
@@ -149,6 +164,9 @@ export default function App() {
     useState<WorkflowPhaseId | null>(null);
   const [quickAddPhaseModal, setQuickAddPhaseModal] =
     useState<WorkflowPhaseId | null>(null);
+  const [colorPickerProjectId, setColorPickerProjectId] = useState<
+    string | null
+  >(null);
 
   const studioLogoUrl =
     "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
@@ -303,6 +321,7 @@ export default function App() {
 
   // State Tambah Proyek Baru
   const [newProjName, setNewProjName] = useState("");
+  const [newProjTitleColor, setNewProjTitleColor] = useState("#171717");
   const [newProjPackage, setNewProjPackage] = useState<PackageId>("arch_pro");
   const [newProjPhase, setNewProjPhase] =
     useState<WorkflowPhaseId>("pra_desain");
@@ -602,6 +621,7 @@ export default function App() {
         const initialProjects = [
           {
             name: "Aksén Coffee Backyard",
+            titleColor: "#171717",
             category: "Interior Design",
             ...buildPackagePayload("int_pro", "done"),
             status: "Finish Project / Done",
@@ -612,6 +632,7 @@ export default function App() {
           },
           {
             name: "KH House",
+            titleColor: "#171717",
             category: "Architecture & Interior",
             ...buildPackagePayload("combo_pro", "ded"),
             status: "Gambar Kerja (DED)",
@@ -640,7 +661,8 @@ export default function App() {
     id: string,
     newProgress: number,
     newStatus: string,
-    newPhase?: WorkflowPhaseId
+    newPhase?: WorkflowPhaseId,
+    newTitleColor?: string
   ) => {
     try {
       const projectRef = doc(db, "projects", id);
@@ -651,11 +673,34 @@ export default function App() {
       if (newPhase) {
         payload.workflowPhase = newPhase;
       }
+      if (newTitleColor) {
+        payload.titleColor = newTitleColor;
+      }
       await updateDoc(projectRef, payload);
       alert("Progres proyek berhasil di-update secara real-time!");
       fetchProjects();
     } catch (error) {
       console.error("Gagal update proyek:", error);
+    }
+  };
+
+  // UBAH WARNA TULISAN NAMA PROYEK LANGSUNG DARI KARTU
+  const handleUpdateProjectColor = async (
+    projectId: string,
+    colorHex: string
+  ) => {
+    setProjectsList((prev) =>
+      prev.map((p) =>
+        p.id === projectId ? { ...p, titleColor: colorHex } : p
+      )
+    );
+    try {
+      await updateDoc(doc(db, "projects", projectId), {
+        titleColor: colorHex,
+      });
+    } catch (error) {
+      console.error("Gagal menyimpan warna nama proyek:", error);
+      fetchProjects();
     }
   };
 
@@ -692,7 +737,6 @@ export default function App() {
         ? "Finish Project / Done"
         : `Fase ${phaseDef.step}: ${phaseDef.shortTitle}`;
 
-    // Update UI instan (optimistic)
     setProjectsList((prev) =>
       prev.map((p) =>
         p.id === projectId
@@ -777,6 +821,7 @@ export default function App() {
 
       await addDoc(collection(db, "projects"), {
         name: newProjName,
+        titleColor: newProjTitleColor || "#171717",
         category: pkgMeta ? pkgMeta.shortGroup : "Architecture & Interior",
         ...pkgPayload,
         status:
@@ -793,6 +838,7 @@ export default function App() {
         `Proyek "${newProjName}" berhasil ditambahkan ke tahap ${phaseDef.title}!`
       );
       setNewProjName("");
+      setNewProjTitleColor("#171717");
       setNewProjDesc("");
       setNewProjDrive("");
       setNewProjAssignedEmails([]);
@@ -1766,136 +1812,161 @@ export default function App() {
         </button>
       </div>
 
-      {/* NAVIGASI DESKTOP */}
-      <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex shrink-0">
-        <div className="p-6">
-          <div className="mb-10 flex items-center gap-3">
-            <img
-              src={studioLogoUrl}
-              alt="Logo Studio"
-              className="w-9 h-9 rounded-full object-cover bg-white"
-            />
-            <div>
-              <h1 className="text-xs font-bold text-white tracking-[0.2em]">
-                ATELIER DUASISI
-              </h1>
-              <p className="text-[10px] text-neutral-400">
-                {isPrincipal ? "Principal Access" : "Staff / Intern Access"}
+      {/* NAVIGASI DESKTOP (BISA DISEMBUNYIKAN UNTUK TAMPILAN LUAS) */}
+      {sidebarOpen && (
+        <aside className="w-64 bg-neutral-900 text-neutral-300 flex flex-col justify-between hidden md:flex shrink-0">
+          <div className="p-6">
+            <div className="mb-10 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={studioLogoUrl}
+                  alt="Logo Studio"
+                  className="w-9 h-9 rounded-full object-cover bg-white shrink-0"
+                />
+                <div className="min-w-0">
+                  <h1 className="text-xs font-bold text-white tracking-[0.2em] truncate">
+                    ATELIER DUASISI
+                  </h1>
+                  <p className="text-[10px] text-neutral-400 truncate">
+                    {isPrincipal ? "Principal Access" : "Staff / Intern Access"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                title="Sembunyikan menu kiri"
+                className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded cursor-pointer shrink-0"
+              >
+                <ChevronLeft size={16} />
+              </button>
+            </div>
+
+            <nav className="space-y-1">
+              <button
+                onClick={() => setActiveTab("dashboard")}
+                className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === "dashboard"
+                    ? "bg-white text-neutral-900 font-semibold"
+                    : "hover:bg-neutral-800 text-neutral-400"
+                }`}
+              >
+                <LayoutDashboard size={16} /> Dashboard
+              </button>
+              <button
+                onClick={() => setActiveTab("projects")}
+                className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === "projects"
+                    ? "bg-white text-neutral-900 font-semibold"
+                    : "hover:bg-neutral-800 text-neutral-400"
+                }`}
+              >
+                <FolderKanban size={16} /> Ruang Proyek
+              </button>
+
+              {isPrincipal && (
+                <>
+                  <button
+                    onClick={() => setActiveTab("manage")}
+                    className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                      activeTab === "manage"
+                        ? "bg-white text-neutral-900 font-semibold"
+                        : "hover:bg-neutral-800 text-neutral-400"
+                    }`}
+                  >
+                    <Settings size={16} /> Panel Principal
+                  </button>
+                  <button
+                    onClick={() => setActiveTab("cms")}
+                    className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                      activeTab === "cms"
+                        ? "bg-white text-neutral-900 font-semibold"
+                        : "hover:bg-neutral-800 text-neutral-400"
+                    }`}
+                  >
+                    <Globe size={16} /> Edit Web Publik
+                  </button>
+                </>
+              )}
+
+              <button
+                onClick={() => setActiveTab("reports")}
+                className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === "reports"
+                    ? "bg-white text-neutral-900 font-semibold"
+                    : "hover:bg-neutral-800 text-neutral-400"
+                }`}
+              >
+                <FileText size={16} /> Laporan Desain
+              </button>
+              <button
+                onClick={() => setActiveTab("staff_studio")}
+                className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === "staff_studio"
+                    ? "bg-white text-neutral-900 font-semibold"
+                    : "hover:bg-neutral-800 text-neutral-400"
+                }`}
+              >
+                <Briefcase size={16} /> Staff Studio
+              </button>
+              <button
+                onClick={() => setActiveTab("interns")}
+                className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === "interns"
+                    ? "bg-white text-neutral-900 font-semibold"
+                    : "hover:bg-neutral-800 text-neutral-400"
+                }`}
+              >
+                <UserCheck size={16} /> Staff Magang
+              </button>
+              <button
+                onClick={() => setActiveTab("admin")}
+                className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                  activeTab === "admin"
+                    ? "bg-white text-neutral-900 font-semibold"
+                    : "hover:bg-neutral-800 text-neutral-400"
+                }`}
+              >
+                <Users size={16} /> Tim Studio
+              </button>
+            </nav>
+          </div>
+
+          <div className="p-6 border-t border-neutral-800 space-y-4">
+            <div className="overflow-hidden">
+              <p className="text-xs font-medium text-white truncate">
+                {currentUser?.email}
+              </p>
+              <p className="text-[10px] text-neutral-500">
+                {isPrincipal ? "Principal Architect" : "Studio Staff / Intern"}
               </p>
             </div>
+            <button
+              onClick={handleLogout}
+              className="w-full border border-neutral-700 hover:border-rose-500 text-neutral-400 hover:text-rose-400 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <LogOut size={14} /> Sign Out
+            </button>
           </div>
-
-          <nav className="space-y-1">
-            <button
-              onClick={() => setActiveTab("dashboard")}
-              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "dashboard"
-                  ? "bg-white text-neutral-900 font-semibold"
-                  : "hover:bg-neutral-800 text-neutral-400"
-              }`}
-            >
-              <LayoutDashboard size={16} /> Dashboard
-            </button>
-            <button
-              onClick={() => setActiveTab("projects")}
-              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "projects"
-                  ? "bg-white text-neutral-900 font-semibold"
-                  : "hover:bg-neutral-800 text-neutral-400"
-              }`}
-            >
-              <FolderKanban size={16} /> Ruang Proyek
-            </button>
-
-            {isPrincipal && (
-              <>
-                <button
-                  onClick={() => setActiveTab("manage")}
-                  className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                    activeTab === "manage"
-                      ? "bg-white text-neutral-900 font-semibold"
-                      : "hover:bg-neutral-800 text-neutral-400"
-                  }`}
-                >
-                  <Settings size={16} /> Panel Principal
-                </button>
-                <button
-                  onClick={() => setActiveTab("cms")}
-                  className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                    activeTab === "cms"
-                      ? "bg-white text-neutral-900 font-semibold"
-                      : "hover:bg-neutral-800 text-neutral-400"
-                  }`}
-                >
-                  <Globe size={16} /> Edit Web Publik
-                </button>
-              </>
-            )}
-
-            <button
-              onClick={() => setActiveTab("reports")}
-              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "reports"
-                  ? "bg-white text-neutral-900 font-semibold"
-                  : "hover:bg-neutral-800 text-neutral-400"
-              }`}
-            >
-              <FileText size={16} /> Laporan Desain
-            </button>
-            <button
-              onClick={() => setActiveTab("staff_studio")}
-              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "staff_studio"
-                  ? "bg-white text-neutral-900 font-semibold"
-                  : "hover:bg-neutral-800 text-neutral-400"
-              }`}
-            >
-              <Briefcase size={16} /> Staff Studio
-            </button>
-            <button
-              onClick={() => setActiveTab("interns")}
-              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "interns"
-                  ? "bg-white text-neutral-900 font-semibold"
-                  : "hover:bg-neutral-800 text-neutral-400"
-              }`}
-            >
-              <UserCheck size={16} /> Staff Magang
-            </button>
-            <button
-              onClick={() => setActiveTab("admin")}
-              className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "admin"
-                  ? "bg-white text-neutral-900 font-semibold"
-                  : "hover:bg-neutral-800 text-neutral-400"
-              }`}
-            >
-              <Users size={16} /> Tim Studio
-            </button>
-          </nav>
-        </div>
-
-        <div className="p-6 border-t border-neutral-800 space-y-4">
-          <div className="overflow-hidden">
-            <p className="text-xs font-medium text-white truncate">
-              {currentUser?.email}
-            </p>
-            <p className="text-[10px] text-neutral-500">
-              {isPrincipal ? "Principal Architect" : "Studio Staff / Intern"}
-            </p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="w-full border border-neutral-700 hover:border-rose-500 text-neutral-400 hover:text-rose-400 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <LogOut size={14} /> Sign Out
-          </button>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       <main className="flex-1 overflow-y-auto p-5 md:p-8 min-w-0">
-        <header className="flex justify-between items-center mb-6 pb-4 border-b border-neutral-200">
-          <div>
+        <header className="flex justify-between items-center mb-6 pb-4 border-b border-neutral-200 gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((prev) => !prev)}
+              title={
+                sidebarOpen
+                  ? "Sembunyikan tab kiri agar tampilan lebih luas"
+                  : "Tampilkan kembali tab menu kiri"
+              }
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-[11px] uppercase tracking-wider font-medium transition-all cursor-pointer"
+            >
+              <Menu size={15} />
+              <span>{sidebarOpen ? "Luaskan" : "Menu"}</span>
+            </button>
             <img
               src={headerLogoUrl}
               alt="Atelier Duasisi"
@@ -2397,8 +2468,8 @@ export default function App() {
                   ))}
                 </div>
                 <span className="text-[11px] text-neutral-400">
-                  Klik ikon <strong>(i)</strong> di judul kolom untuk melihat
-                  SOP tiap fase
+                  Klik ikon <strong>(i)</strong> untuk SOP fase
+                  {isPrincipal && " • Klik ikon palet di kartu untuk ubah warna nama proyek"}
                 </span>
               </div>
             </div>
@@ -2408,7 +2479,7 @@ export default function App() {
                 Memuat data proyek...
               </div>
             ) : projectViewMode === "kanban" ? (
-              /* PAPAN KANBAN HORIZONTAL 7 KOLOM ALA CICLE */
+              /* PAPAN KANBAN HORIZONTAL 7 KOLOM */
               <div className="flex gap-4 overflow-x-auto pb-6 items-start">
                 {WORKFLOW_PHASES.map((phase, phaseIdx) => {
                   const phaseProjects = filteredProjectsList.filter(
@@ -2442,7 +2513,7 @@ export default function App() {
                           setDraggedProjectId(null);
                         }
                       }}
-                      className={`w-[305px] sm:w-[320px] shrink-0 rounded-md border flex flex-col max-h-[74vh] transition-all ${
+                      className={`w-[305px] sm:w-[320px] shrink-0 rounded-md border flex flex-col max-h-[76vh] transition-all ${
                         isDragTarget
                           ? "bg-neutral-200/80 border-neutral-900 border-dashed ring-2 ring-neutral-900/15"
                           : "bg-neutral-100/90 border-neutral-200"
@@ -2482,7 +2553,6 @@ export default function App() {
                           {phase.duration}
                         </p>
 
-                        {/* POPOVER RINGKASAN SOP FASE */}
                         {isInfoOpen && (
                           <div className="mt-2 p-2.5 bg-white border border-neutral-300 text-[11px] text-neutral-600 space-y-1 shadow-sm">
                             <p className="font-semibold text-neutral-900 text-[10px] uppercase tracking-wider">
@@ -2538,6 +2608,10 @@ export default function App() {
                                 ? WORKFLOW_PHASES[phaseIdx + 1]
                                 : null;
 
+                            const titleColor = project.titleColor || "#171717";
+                            const isColorOpen =
+                              colorPickerProjectId === project.id;
+
                             return (
                               <div
                                 key={project.id}
@@ -2550,33 +2624,121 @@ export default function App() {
                                   setDragOverPhase(null);
                                 }}
                                 className={`bg-white border border-neutral-200 rounded-md p-3.5 shadow-sm hover:shadow-md transition-all space-y-2.5 ${
-                                  canMove ? "cursor-grab active:cursor-grabbing" : ""
+                                  canMove
+                                    ? "cursor-grab active:cursor-grabbing"
+                                    : ""
                                 } ${
                                   draggedProjectId === project.id
                                     ? "opacity-45 border-dashed border-neutral-900"
                                     : ""
                                 }`}
                               >
-                                {/* Baris Tag Paket & Pantau */}
-                                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                  <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 bg-neutral-900 text-white font-semibold rounded-sm">
+                                {/* Baris Tag Paket, Tombol Warna & Pantau */}
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 bg-neutral-900 text-white font-semibold rounded-sm truncate">
                                     {project.packageLabel || project.category}
                                   </span>
-                                  {!canMove && (
-                                    <span className="text-[9px] px-1.5 py-0.5 bg-sky-50 border border-sky-200 text-sky-800 inline-flex items-center gap-0.5 rounded-sm">
-                                      <Eye size={10} /> Pantau
-                                    </span>
-                                  )}
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {!canMove && (
+                                      <span className="text-[9px] px-1.5 py-0.5 bg-sky-50 border border-sky-200 text-sky-800 inline-flex items-center gap-0.5 rounded-sm">
+                                        <Eye size={10} /> Pantau
+                                      </span>
+                                    )}
+                                    {isPrincipal && (
+                                      <button
+                                        type="button"
+                                        title="Atur warna tulisan nama proyek"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setColorPickerProjectId(
+                                            isColorOpen ? null : project.id
+                                          );
+                                        }}
+                                        className={`p-1 rounded border cursor-pointer transition-all ${
+                                          isColorOpen
+                                            ? "bg-neutral-900 text-white border-neutral-900"
+                                            : "bg-white text-neutral-500 border-neutral-200 hover:text-neutral-900 hover:border-neutral-400"
+                                        }`}
+                                      >
+                                        <Palette size={12} />
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
 
-                                {/* Judul Proyek */}
+                                {/* PILIHAN WARNA INLINE NAMA PROYEK */}
+                                {isPrincipal && isColorOpen && (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="p-2 bg-neutral-50 border border-neutral-200 rounded space-y-1.5"
+                                  >
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[9px] uppercase tracking-wider font-semibold text-neutral-500">
+                                        Warna Nama Proyek
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setColorPickerProjectId(null)
+                                        }
+                                        className="text-neutral-400 hover:text-neutral-800 cursor-pointer"
+                                      >
+                                        <X size={11} />
+                                      </button>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {PROJECT_TITLE_COLORS.map((c) => (
+                                        <button
+                                          key={c.hex}
+                                          type="button"
+                                          title={c.label}
+                                          onClick={() =>
+                                            void handleUpdateProjectColor(
+                                              project.id,
+                                              c.hex
+                                            )
+                                          }
+                                          style={{ backgroundColor: c.hex }}
+                                          className={`w-5 h-5 rounded-full cursor-pointer border-2 transition-transform ${
+                                            titleColor.toLowerCase() ===
+                                            c.hex.toLowerCase()
+                                              ? "border-neutral-900 scale-115 ring-1 ring-neutral-400"
+                                              : "border-white shadow-sm hover:scale-110"
+                                          }`}
+                                        />
+                                      ))}
+                                      <label
+                                        title="Pilih warna bebas"
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] uppercase tracking-wider bg-white border border-neutral-300 text-neutral-700 rounded cursor-pointer hover:bg-neutral-100"
+                                      >
+                                        <span>Bebas</span>
+                                        <input
+                                          type="color"
+                                          value={titleColor}
+                                          onChange={(e) =>
+                                            void handleUpdateProjectColor(
+                                              project.id,
+                                              e.target.value
+                                            )
+                                          }
+                                          className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                                        />
+                                      </label>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Judul Proyek (Dengan Warna Kustom) */}
                                 <div
                                   onClick={() =>
                                     setAssistanceProjectId(project.id)
                                   }
                                   className="cursor-pointer group"
                                 >
-                                  <h5 className="text-sm font-semibold text-neutral-900 group-hover:underline leading-snug">
+                                  <h5
+                                    style={{ color: titleColor }}
+                                    className="text-sm font-bold group-hover:underline leading-snug"
+                                  >
                                     {project.name}
                                   </h5>
                                   {project.desc && (
@@ -2586,7 +2748,7 @@ export default function App() {
                                   )}
                                 </div>
 
-                                {/* Progress Bar & Indikator ala Cicle */}
+                                {/* Progress Bar & Indikator */}
                                 <div className="space-y-1.5">
                                   <div className="flex justify-between items-center text-[10px]">
                                     <span className="text-neutral-600 truncate pr-2">
@@ -2754,7 +2916,7 @@ export default function App() {
               </div>
             ) : (
               /* TAMPILAN GRID KLASIK */
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredProjectsList.map((project) => {
                   const msgCount = assistanceCounts[project.id] || 0;
                   const phaseDef = getWorkflowPhaseDef(
@@ -2772,6 +2934,9 @@ export default function App() {
                     assignedList.length === 0 ||
                     assignedList.indexOf(currentEmailLower) !== -1;
 
+                  const titleColor = project.titleColor || "#171717";
+                  const isColorOpen = colorPickerProjectId === project.id;
+
                   return (
                     <div
                       key={project.id}
@@ -2779,7 +2944,7 @@ export default function App() {
                     >
                       <div>
                         <div className="flex justify-between items-start gap-2 mb-3">
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
                               <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-neutral-900 text-white font-medium">
                                 {project.packageLabel || project.category}
@@ -2795,15 +2960,92 @@ export default function App() {
                                 </span>
                               )}
                             </div>
-                            <h3 className="text-lg font-medium text-neutral-900 mt-1">
+                            <h3
+                              style={{ color: titleColor }}
+                              className="text-lg font-semibold mt-1"
+                            >
                               {project.name}
                             </h3>
                           </div>
-                          <Building
-                            className="text-neutral-300 shrink-0"
-                            size={20}
-                          />
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isPrincipal && (
+                              <button
+                                type="button"
+                                title="Atur warna tulisan nama proyek"
+                                onClick={() =>
+                                  setColorPickerProjectId(
+                                    isColorOpen ? null : project.id
+                                  )
+                                }
+                                className={`p-1.5 border rounded cursor-pointer ${
+                                  isColorOpen
+                                    ? "bg-neutral-900 text-white border-neutral-900"
+                                    : "bg-white text-neutral-500 border-neutral-200 hover:text-neutral-900"
+                                }`}
+                              >
+                                <Palette size={14} />
+                              </button>
+                            )}
+                            <Building
+                              className="text-neutral-300 shrink-0"
+                              size={20}
+                            />
+                          </div>
                         </div>
+
+                        {isPrincipal && isColorOpen && (
+                          <div className="mb-4 p-2.5 bg-neutral-50 border border-neutral-200 rounded space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-500">
+                                Warna Nama Proyek
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setColorPickerProjectId(null)}
+                                className="text-neutral-400 hover:text-neutral-800 cursor-pointer"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {PROJECT_TITLE_COLORS.map((c) => (
+                                <button
+                                  key={c.hex}
+                                  type="button"
+                                  title={c.label}
+                                  onClick={() =>
+                                    void handleUpdateProjectColor(
+                                      project.id,
+                                      c.hex
+                                    )
+                                  }
+                                  style={{ backgroundColor: c.hex }}
+                                  className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
+                                    titleColor.toLowerCase() ===
+                                    c.hex.toLowerCase()
+                                      ? "border-neutral-900 scale-110"
+                                      : "border-white shadow-sm"
+                                  }`}
+                                />
+                              ))}
+                              <label className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] uppercase tracking-wider bg-white border border-neutral-300 text-neutral-700 rounded cursor-pointer">
+                                <span>Bebas</span>
+                                <input
+                                  type="color"
+                                  value={titleColor}
+                                  onChange={(e) =>
+                                    void handleUpdateProjectColor(
+                                      project.id,
+                                      e.target.value
+                                    )
+                                  }
+                                  className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                                />
+                              </label>
+                            </div>
+                          </div>
+                        )}
+
                         <p className="text-xs text-neutral-500 mb-4">
                           {project.desc}
                         </p>
@@ -2895,7 +3137,8 @@ export default function App() {
                       value={newProjName}
                       onChange={(e) => setNewProjName(e.target.value)}
                       placeholder="Contoh: Villa Mawar Pekanbaru"
-                      className="w-full px-4 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                      style={{ color: newProjTitleColor }}
+                      className="w-full px-4 py-2 border border-neutral-300 text-sm font-semibold focus:outline-none focus:border-neutral-900"
                     />
                   </div>
                   <div>
@@ -2933,6 +3176,39 @@ export default function App() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                {/* PILIHAN WARNA NAMA PROYEK */}
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1.5">
+                    Warna Tulisan Nama Proyek
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {PROJECT_TITLE_COLORS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        title={c.label}
+                        onClick={() => setNewProjTitleColor(c.hex)}
+                        style={{ backgroundColor: c.hex }}
+                        className={`w-6 h-6 rounded-full cursor-pointer border-2 ${
+                          newProjTitleColor.toLowerCase() ===
+                          c.hex.toLowerCase()
+                            ? "border-neutral-900 scale-110 ring-1 ring-neutral-400"
+                            : "border-white shadow-sm"
+                        }`}
+                      />
+                    ))}
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] bg-neutral-50 border border-neutral-300 text-neutral-700 rounded cursor-pointer">
+                      <span>Warna Bebas</span>
+                      <input
+                        type="color"
+                        value={newProjTitleColor}
+                        onChange={(e) => setNewProjTitleColor(e.target.value)}
+                        className="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"
+                      />
+                    </label>
                   </div>
                 </div>
 
@@ -3003,7 +3279,7 @@ export default function App() {
 
             <div className="bg-white border border-neutral-200 p-6">
               <h3 className="text-base font-semibold text-neutral-900 mb-1">
-                Update Cepat Fase, Progres & Status Proyek Aktif
+                Update Cepat Fase, Progres, Warna & Status Proyek Aktif
               </h3>
               <p className="text-xs text-neutral-500 mb-4">
                 Untuk mengatur jenis paket dan anggota pemegang proyek lama,
@@ -3217,8 +3493,40 @@ export default function App() {
                   value={newProjName}
                   onChange={(e) => setNewProjName(e.target.value)}
                   placeholder="Contoh: Sanama+ Sudirman"
-                  className="w-full px-3.5 py-2 border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900"
+                  style={{ color: newProjTitleColor }}
+                  className="w-full px-3.5 py-2 border border-neutral-300 text-sm font-semibold focus:outline-none focus:border-neutral-900"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1.5">
+                  Warna Tulisan Nama Proyek
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PROJECT_TITLE_COLORS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      title={c.label}
+                      onClick={() => setNewProjTitleColor(c.hex)}
+                      style={{ backgroundColor: c.hex }}
+                      className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
+                        newProjTitleColor.toLowerCase() === c.hex.toLowerCase()
+                          ? "border-neutral-900 scale-110"
+                          : "border-white shadow-sm"
+                      }`}
+                    />
+                  ))}
+                  <label className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] uppercase tracking-wider bg-neutral-50 border border-neutral-300 text-neutral-700 rounded cursor-pointer">
+                    <span>Bebas</span>
+                    <input
+                      type="color"
+                      value={newProjTitleColor}
+                      onChange={(e) => setNewProjTitleColor(e.target.value)}
+                      className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                    />
+                  </label>
+                </div>
               </div>
 
               <div>
@@ -3356,21 +3664,52 @@ function ProjectUpdateCard({
   );
   const [status, setStatus] = useState(project.status);
   const [progress, setProgress] = useState(project.progress);
+  const [titleColor, setTitleColor] = useState(project.titleColor || "#171717");
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
     setSaving(true);
-    await onUpdate(project.id, progress, status, phase);
+    await onUpdate(project.id, progress, status, phase, titleColor);
     setSaving(false);
   };
 
   return (
     <div className="p-4 border border-neutral-200 bg-neutral-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-      <div className="w-full md:w-1/4">
-        <h4 className="font-medium text-sm text-neutral-900">{project.name}</h4>
-        <p className="text-xs text-neutral-500">
-          {project.packageLabel || project.category}
-        </p>
+      <div className="w-full md:w-1/4 space-y-2">
+        <div>
+          <h4
+            style={{ color: titleColor }}
+            className="font-semibold text-sm"
+          >
+            {project.name}
+          </h4>
+          <p className="text-xs text-neutral-500">
+            {project.packageLabel || project.category}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {PROJECT_TITLE_COLORS.slice(0, 6).map((c) => (
+            <button
+              key={c.hex}
+              type="button"
+              title={c.label}
+              onClick={() => setTitleColor(c.hex)}
+              style={{ backgroundColor: c.hex }}
+              className={`w-4 h-4 rounded-full cursor-pointer border ${
+                titleColor.toLowerCase() === c.hex.toLowerCase()
+                  ? "border-neutral-900 scale-115"
+                  : "border-white"
+              }`}
+            />
+          ))}
+          <input
+            type="color"
+            title="Pilih warna bebas"
+            value={titleColor}
+            onChange={(e) => setTitleColor(e.target.value)}
+            className="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"
+          />
+        </div>
       </div>
       <div className="w-full md:w-2/4 grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
