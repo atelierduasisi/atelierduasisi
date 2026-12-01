@@ -512,14 +512,14 @@ export default function App() {
       id: 7,
       name: "Amelia Febrilla",
       role: "Magang Interior",
-      project: "Sanama+ Batam",
+      project: "Sanama+ Sudirman 02",
       email: "ameliafebrilla0217@gmail.com",
     },
     {
       id: 8,
       name: "Alifia Zafira",
       role: "Magang Interior",
-      project: "Sanama+ Batam",
+      project: "Sanama+ Sudirman 02",
       email: "alifiazafira53@gmail.com",
     },
   ];
