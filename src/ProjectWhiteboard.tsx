@@ -124,54 +124,12 @@ const PAPER_SIZES: {
     footerPx: number;
   };
 } = {
-  a4: {
-    label: "A4",
-    shortMm: 210,
-    longMm: 297,
-    shortPx: 794,
-    longPx: 1123,
-    footerPx: 48,
-  },
-  a3: {
-    label: "A3",
-    shortMm: 297,
-    longMm: 420,
-    shortPx: 1123,
-    longPx: 1587,
-    footerPx: 56,
-  },
-  a2: {
-    label: "A2",
-    shortMm: 420,
-    longMm: 594,
-    shortPx: 1587,
-    longPx: 2245,
-    footerPx: 72,
-  },
-  a1: {
-    label: "A1",
-    shortMm: 594,
-    longMm: 841,
-    shortPx: 2245,
-    longPx: 3179,
-    footerPx: 96,
-  },
-  f4: {
-    label: "F4",
-    shortMm: 216,
-    longMm: 330,
-    shortPx: 816,
-    longPx: 1247,
-    footerPx: 48,
-  },
-  slide: {
-    label: "16:9 Slide",
-    shortMm: 190.5,
-    longMm: 338.7,
-    shortPx: 720,
-    longPx: 1280,
-    footerPx: 48,
-  },
+  a4: { label: "A4", shortMm: 210, longMm: 297, shortPx: 794, longPx: 1123, footerPx: 48 },
+  a3: { label: "A3", shortMm: 297, longMm: 420, shortPx: 1123, longPx: 1587, footerPx: 56 },
+  a2: { label: "A2", shortMm: 420, longMm: 594, shortPx: 1587, longPx: 2245, footerPx: 72 },
+  a1: { label: "A1", shortMm: 594, longMm: 841, shortPx: 2245, longPx: 3179, footerPx: 96 },
+  f4: { label: "F4", shortMm: 216, longMm: 330, shortPx: 816, longPx: 1247, footerPx: 48 },
+  slide: { label: "16:9 Slide", shortMm: 190.5, longMm: 338.7, shortPx: 720, longPx: 1280, footerPx: 48 },
 };
 
 const STICKY_COLORS = [
@@ -193,9 +151,7 @@ function formatTodayDDMMYYYY(): string {
   const d = new Date();
   const day = d.getDate();
   const month = d.getMonth() + 1;
-  return `${day < 10 ? "0" + day : day}-${
-    month < 10 ? "0" + month : month
-  }-${d.getFullYear()}`;
+  return `${day < 10 ? "0" + day : day}-${month < 10 ? "0" + month : month}-${d.getFullYear()}`;
 }
 
 function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
@@ -203,18 +159,10 @@ function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
   if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean.toLowerCase();
   if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
     return (
-      "#" +
-      clean[1] +
-      clean[1] +
-      clean[2] +
-      clean[2] +
-      clean[3] +
-      clean[3]
+      "#" + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]
     ).toLowerCase();
   }
-  const rgbMatch = clean.match(
-    /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i
-  );
+  const rgbMatch = clean.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
   if (rgbMatch) {
     const toHex = (n: number) => {
       const h = Math.max(0, Math.min(255, n)).toString(16);
@@ -242,20 +190,16 @@ function isLightHexColor(hex: string): boolean {
 function convertDriveLink(rawUrl: string): string {
   const url = rawUrl.trim();
   const matchD = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (matchD && matchD[1])
-    return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
+  if (matchD && matchD[1]) return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
   const matchId = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (matchId && matchId[1])
-    return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
+  if (matchId && matchId[1]) return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
   return url;
 }
 
 function pointsToSvgPath(points: Point[]): string {
   if (!points || points.length === 0) return "";
   if (points.length === 1) {
-    return `M ${points[0].x} ${points[0].y} L ${points[0].x + 0.1} ${
-      points[0].y + 0.1
-    }`;
+    return `M ${points[0].x} ${points[0].y} L ${points[0].x + 0.1} ${points[0].y + 0.1}`;
   }
   let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
   for (let i = 1; i < points.length; i++) {
@@ -372,7 +316,7 @@ export default function ProjectWhiteboard({
   const [showPrintArea, setShowPrintArea] = useState<boolean>(true);
   const [includeStudioFooter, setIncludeStudioFooter] = useState<boolean>(true);
 
-  // Pengaturan Cover Otomatis (Default #2596be = rgb(37, 150, 190))
+  // Pengaturan Cover Otomatis (Default #d8d3bc = rgb(216, 211, 188))
   const [includeCoverPage, setIncludeCoverPage] = useState<boolean>(true);
   const [coverSubtitle, setCoverSubtitle] = useState<string>("MOOD IMAGES FOR");
   const [coverTitle, setCoverTitle] = useState<string>(
@@ -440,10 +384,8 @@ export default function ProjectWhiteboard({
   const spec = PAPER_SIZES[paperSize];
   const paperW = paperOrientation === "landscape" ? spec.longPx : spec.shortPx;
   const paperH = paperOrientation === "landscape" ? spec.shortPx : spec.longPx;
-  const paperWMm =
-    paperOrientation === "landscape" ? spec.longMm : spec.shortMm;
-  const paperHMm =
-    paperOrientation === "landscape" ? spec.shortMm : spec.longMm;
+  const paperWMm = paperOrientation === "landscape" ? spec.longMm : spec.shortMm;
+  const paperHMm = paperOrientation === "landscape" ? spec.shortMm : spec.longMm;
   const footerHeightPx = includeStudioFooter ? spec.footerPx : 0;
   const pageStride = Math.ceil((paperW + PAGE_GAP) / GRID_SIZE) * GRID_SIZE;
   const coverScale = Math.min(paperW, paperH) / 794;
@@ -527,10 +469,12 @@ export default function ProjectWhiteboard({
           if (typeof data.pageCount === "number" && data.pageCount >= 1) {
             setPageCount(Math.min(20, Math.max(1, data.pageCount)));
           }
-          if (typeof data.includeCoverPage === "boolean")
+          if (typeof data.includeCoverPage === "boolean") {
             setIncludeCoverPage(data.includeCoverPage);
-          if (typeof data.coverSubtitle === "string")
+          }
+          if (typeof data.coverSubtitle === "string") {
             setCoverSubtitle(data.coverSubtitle);
+          }
           if (typeof data.coverTitle === "string" && data.coverTitle.trim()) {
             setCoverTitle(data.coverTitle);
           }
@@ -538,10 +482,7 @@ export default function ProjectWhiteboard({
             setCoverDate(data.coverDate);
           }
           if (typeof data.coverBgColor === "string" && data.coverBgColor) {
-            const norm = normalizeColorToHex(
-              data.coverBgColor,
-              DEFAULT_COVER_BG
-            );
+            const norm = normalizeColorToHex(data.coverBgColor, DEFAULT_COVER_BG);
             setHasProjectCustomCoverBg(true);
             setCoverBgColor(norm);
             setCoverBgInput(norm);
@@ -628,9 +569,7 @@ export default function ProjectWhiteboard({
     setZoom(roundedZoom);
     setPan({
       x: Math.round(
-        (rect.width - customPaperW * roundedZoom) / 2 +
-          24 -
-          pageLeft * roundedZoom
+        (rect.width - customPaperW * roundedZoom) / 2 + 24 - pageLeft * roundedZoom
       ),
       y: Math.round((rect.height - customPaperH * roundedZoom) / 2),
     });
@@ -762,10 +701,7 @@ export default function ProjectWhiteboard({
     const jitter = Math.floor(Math.random() * 2) * GRID_SIZE;
     return {
       x: snapVal((rect.width / 2 - curPan.x) / curZoom - 140 + jitter, curSnap),
-      y: snapVal(
-        (rect.height / 2 - curPan.y) / curZoom - 100 + jitter,
-        curSnap
-      ),
+      y: snapVal((rect.height / 2 - curPan.y) / curZoom - 100 + jitter, curSnap),
     };
   };
 
@@ -951,11 +887,7 @@ export default function ProjectWhiteboard({
       ""
     ).trim();
     if (uriData && /^https?:\/\//i.test(uriData)) {
-      await saveImageToBoard(
-        convertDriveLink(uriData),
-        "Referensi Web",
-        dropPos
-      );
+      await saveImageToBoard(convertDriveLink(uriData), "Referensi Web", dropPos);
       showToast("Foto dari link web berhasil ditempel!");
     }
   };
@@ -970,15 +902,14 @@ export default function ProjectWhiteboard({
     if (photos.length === 0)
       return showToast("Belum ada foto di lembar kerja untuk dirapikan.");
 
-    const buckets: BoardItem[][] = Array.from({ length: pageCount }, () => []);
+    const buckets: BoardItem[][] = [];
+    for (let p = 0; p < pageCount; p++) buckets.push([]);
+
     photos.forEach((photo) => {
       const centerX = photo.x + (photo.width || 336) / 2;
       const idx = Math.max(
         0,
-        Math.min(
-          pageCount - 1,
-          Math.floor((centerX + PAGE_GAP / 2) / pageStride)
-        )
+        Math.min(pageCount - 1, Math.floor((centerX + PAGE_GAP / 2) / pageStride))
       );
       buckets[idx].push(photo);
     });
@@ -1004,7 +935,10 @@ export default function ProjectWhiteboard({
         Math.floor((usableW - gap * (cols - 1)) / cols)
       );
       const maxCellH = Math.floor((usableH - gap * (rows - 1)) / rows);
-      const cellH = Math.max(144, Math.min(Math.round(cellW * 0.78), maxCellH));
+      const cellH = Math.max(
+        144,
+        Math.min(Math.round(cellW * 0.78), maxCellH)
+      );
       const pageOriginX = pageIdx * pageStride;
 
       pagePhotos.forEach((photo, idx) => {
@@ -1028,7 +962,7 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Export Cover + Multi-Lembar Kerja ke PDF
+  // Export Cover (dengan logo PNG transparan) + Multi-Lembar Kerja ke PDF
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
     const cardsList = items.filter(
@@ -1114,15 +1048,12 @@ export default function ProjectWhiteboard({
                 3
               )}%;overflow:hidden;"><img src="${escapeHtml(
                 c.content || ""
-              )}" style="position:absolute;width:${(
-                (100 / crop.w) *
-                100
-              ).toFixed(3)}%;height:${((100 / crop.h) * 100).toFixed(
+              )}" style="position:absolute;width:${((100 / crop.w) * 100).toFixed(
                 3
-              )}%;left:${((-crop.x / crop.w) * 100).toFixed(3)}%;top:${(
-                (-crop.y / crop.h) *
+              )}%;height:${((100 / crop.h) * 100).toFixed(3)}%;left:${(
+                (-crop.x / crop.w) *
                 100
-              ).toFixed(
+              ).toFixed(3)}%;top:${((-crop.y / crop.h) * 100).toFixed(
                 3
               )}%;max-width:none;max-height:none;display:block;" /></div>`;
             }
@@ -1209,7 +1140,9 @@ export default function ProjectWhiteboard({
                 7.5,
                 Math.round(8 * coverScale)
               )}pt;letter-spacing:1.5px;text-transform:uppercase;color:${coverTextMuted};">PEKANBARU, RIAU — INDONESIA</div>
-              <img src="${STUDIO_LOGO_URL}" style="width:${logoMm}mm;height:${logoMm}mm;border-radius:50%;object-fit:cover;background:#ffffff;border:1px solid ${coverLineColor};" />
+              <img src="${STUDIO_LOGO_URL}" style="height:${logoMm}mm;width:auto;max-width:${Math.round(
+        logoMm * 2.5
+      )}mm;object-fit:contain;background:transparent;border:none;display:block;" />
             </div>
           </div>
           ${buildOverlaysForOrigin(-pageStride)}
@@ -1226,11 +1159,9 @@ export default function ProjectWhiteboard({
             18 * footerScale
           )}px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;z-index:40;"><div style="display:flex;align-items:center;gap:${Math.round(
             10 * footerScale
-          )}px;"><img src="${STUDIO_LOGO_URL}" style="width:${Math.round(
+          )}px;"><img src="${STUDIO_LOGO_URL}" style="height:${Math.round(
             26 * footerScale
-          )}px;height:${Math.round(
-            26 * footerScale
-          )}px;border-radius:50%;object-fit:cover;border:1px solid #d4d4d4;" /><div><div style="font-size:${Math.round(
+          )}px;width:auto;object-fit:contain;background:transparent;border:none;" /><div><div style="font-size:${Math.round(
             10 * footerScale
           )}px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">ATELIER DUASISI</div><div style="font-size:${Math.round(
             8 * footerScale
@@ -1270,9 +1201,7 @@ export default function ProjectWhiteboard({
 
     const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8" /><title>Moodboard_${escapeHtml(
       project.name
-    )}_${
-      spec.label
-    }</title><style>@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF — ${labelSheetInfo} (${
+    )}_${spec.label}</title><style>@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF — ${labelSheetInfo} (${
       spec.label
     } ${paperOrientation.toUpperCase()} — ${paperWMm} × ${paperHMm} mm)</strong> — Aktifkan <em>Background graphics</em> saat Simpan PDF.</div><button onclick="window.print()">Cetak / Simpan PDF</button></div>${sheetsHtml.join(
       ""
@@ -1280,9 +1209,7 @@ export default function ProjectWhiteboard({
 
     const win = window.open("", "_blank");
     if (!win)
-      return alert(
-        "Izinkan pop-up browser agar pratinjau Export PDF bisa terbuka."
-      );
+      return alert("Izinkan pop-up browser agar pratinjau Export PDF bisa terbuka.");
     win.document.open();
     win.document.write(html);
     win.document.close();
@@ -1376,10 +1303,7 @@ export default function ProjectWhiteboard({
     }
   };
 
-  const handleUpdateItemField = async (
-    id: string,
-    patch: Partial<BoardItem>
-  ) => {
+  const handleUpdateItemField = async (id: string, patch: Partial<BoardItem>) => {
     try {
       await updateDoc(doc(db, "project_whiteboards", id), patch as any);
     } catch (err) {
@@ -1425,9 +1349,7 @@ export default function ProjectWhiteboard({
     if (typeof nextHeight === "number") patch.height = snapVal(nextHeight);
     await handleUpdateItemField(cropTargetItem.id, patch);
     setCropTargetItem(null);
-    showToast(
-      crop ? "Foto berhasil di-crop!" : "Crop foto dikembalikan penuh."
-    );
+    showToast(crop ? "Foto berhasil di-crop!" : "Crop foto dikembalikan penuh.");
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1462,17 +1384,17 @@ export default function ProjectWhiteboard({
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isPanning && panStartRef.current) {
       setPan({
-        x:
-          panStartRef.current.origX + (e.clientX - panStartRef.current.clientX),
-        y:
-          panStartRef.current.origY + (e.clientY - panStartRef.current.clientY),
+        x: panStartRef.current.origX + (e.clientX - panStartRef.current.clientX),
+        y: panStartRef.current.origY + (e.clientY - panStartRef.current.clientY),
       });
       return;
     }
     if (tool === "pen" && activeStroke) {
       const pt = screenToWorld(e.clientX, e.clientY);
       const last = activeStroke[activeStroke.length - 1];
-      if (Math.hypot(pt.x - last.x, pt.y - last.y) > 2.5) {
+      const dx = pt.x - last.x;
+      const dy = pt.y - last.y;
+      if (Math.sqrt(dx * dx + dy * dy) > 2.5) {
         setActiveStroke([...activeStroke, pt]);
       }
       return;
@@ -1580,7 +1502,9 @@ export default function ProjectWhiteboard({
   const getMergedItem = (item: BoardItem): BoardItem =>
     localOverrides[item.id] ? { ...item, ...localOverrides[item.id] } : item;
   const isDrawingOrPanningMode = tool === "pen" || tool === "pan";
-  const pageIndices = Array.from({ length: pageCount }, (_, i) => i);
+
+  const pageIndices: number[] = [];
+  for (let i = 0; i < pageCount; i++) pageIndices.push(i);
   const totalPdfSheets = pageCount + (includeCoverPage ? 1 : 0);
 
   return (
@@ -1675,9 +1599,7 @@ export default function ProjectWhiteboard({
 
           <select
             value={paperSize}
-            onChange={(e) =>
-              handleChangePaperSize(e.target.value as PaperSizeId)
-            }
+            onChange={(e) => handleChangePaperSize(e.target.value as PaperSizeId)}
             className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 cursor-pointer"
           >
             <option value="a4">Kertas: A4</option>
@@ -1981,7 +1903,7 @@ export default function ProjectWhiteboard({
                 className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1 ${
                   activePageIndex === -1
                     ? "bg-neutral-900 text-white font-semibold"
-                    : "bg-sky-50 text-sky-900 border border-sky-200 hover:bg-sky-100"
+                    : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
                 }`}
               >
                 <FileText size={10} /> Cover
@@ -2060,7 +1982,7 @@ export default function ProjectWhiteboard({
             }}
             className="absolute top-0 left-0 w-0 h-0"
           >
-            {/* LEMBAR COVER OTOMATIS (x = -pageStride) */}
+            {/* LEMBAR COVER OTOMATIS (x = -pageStride, Logo PNG Transparan) */}
             {showPrintArea && includeCoverPage && (
               <div
                 style={{
@@ -2100,7 +2022,9 @@ export default function ProjectWhiteboard({
 
                 <div
                   style={{
-                    padding: `${Math.round(Math.min(paperW, paperH) * 0.11)}px`,
+                    padding: `${Math.round(
+                      Math.min(paperW, paperH) * 0.11
+                    )}px`,
                   }}
                   className="w-full h-full flex flex-col justify-between"
                 >
@@ -2204,13 +2128,14 @@ export default function ProjectWhiteboard({
                       src={STUDIO_LOGO_URL}
                       alt="Atelier Duasisi Logo"
                       style={{
-                        width: `${Math.max(44, Math.round(54 * coverScale))}px`,
-                        height: `${Math.max(
-                          44,
-                          Math.round(54 * coverScale)
+                        height: `${Math.max(44, Math.round(54 * coverScale))}px`,
+                        width: "auto",
+                        maxWidth: `${Math.max(
+                          110,
+                          Math.round(140 * coverScale)
                         )}px`,
                       }}
-                      className="rounded-full object-cover bg-white border border-neutral-300"
+                      className="object-contain bg-transparent"
                     />
                   </div>
                 </div>
@@ -2268,10 +2193,10 @@ export default function ProjectWhiteboard({
                             src={STUDIO_LOGO_URL}
                             alt="Logo"
                             style={{
-                              width: Math.round(26 * footerScale),
                               height: Math.round(26 * footerScale),
+                              width: "auto",
                             }}
-                            className="rounded-full object-cover border border-neutral-300"
+                            className="object-contain bg-transparent"
                           />
                           <div>
                             <p
@@ -2373,9 +2298,7 @@ export default function ProjectWhiteboard({
                       defaultValue={item.title || "Area Zona"}
                       onPointerDown={(e) => e.stopPropagation()}
                       onBlur={(e) =>
-                        handleUpdateItemField(item.id, {
-                          title: e.target.value,
-                        })
+                        handleUpdateItemField(item.id, { title: e.target.value })
                       }
                       className="text-xs font-semibold uppercase tracking-wider text-neutral-700 bg-transparent focus:outline-none w-full"
                     />
@@ -2754,23 +2677,30 @@ export default function ProjectWhiteboard({
               {/* Pratinjau Mini Cover */}
               <div
                 style={{ backgroundColor: safeCoverBg, color: coverTextMain }}
-                className="p-4 border border-neutral-300 space-y-1 transition-colors"
+                className="p-4 border border-neutral-300 space-y-1 transition-colors flex justify-between items-end gap-3"
               >
-                <p
-                  style={{ color: coverTextMuted }}
-                  className="text-[9px] uppercase tracking-[0.25em]"
-                >
-                  {displayCoverSubtitle}
-                </p>
-                <p className="text-base font-bold uppercase tracking-wider truncate">
-                  {displayCoverTitle}
-                </p>
-                <p
-                  style={{ color: coverTextMuted }}
-                  className="text-[10px] tracking-[0.2em]"
-                >
-                  {displayCoverDate}
-                </p>
+                <div className="min-w-0">
+                  <p
+                    style={{ color: coverTextMuted }}
+                    className="text-[9px] uppercase tracking-[0.25em]"
+                  >
+                    {displayCoverSubtitle}
+                  </p>
+                  <p className="text-base font-bold uppercase tracking-wider truncate">
+                    {displayCoverTitle}
+                  </p>
+                  <p
+                    style={{ color: coverTextMuted }}
+                    className="text-[10px] tracking-[0.2em]"
+                  >
+                    {displayCoverDate}
+                  </p>
+                </div>
+                <img
+                  src={STUDIO_LOGO_URL}
+                  alt="Logo"
+                  className="h-8 w-auto object-contain bg-transparent shrink-0"
+                />
               </div>
 
               <div>
@@ -2872,7 +2802,7 @@ export default function ProjectWhiteboard({
                       const converted = normalizeColorToHex(val, "");
                       if (converted) setCoverBgColor(converted);
                     }}
-                    placeholder="#2596be atau rgb(37, 150, 190)"
+                    placeholder="#d8d3bc atau rgb(216, 211, 188)"
                     className="flex-1 px-3 py-2 border border-neutral-300 text-xs font-mono focus:outline-none focus:border-neutral-900"
                   />
                   <button
@@ -2918,8 +2848,7 @@ export default function ProjectWhiteboard({
                   onChange={(e) => setSaveAsStudioDefault(e.target.checked)}
                   className="accent-neutral-900 cursor-pointer"
                 />
-                Jadikan warna ini sebagai default otomatis untuk semua proyek
-                lain
+                Jadikan warna ini sebagai default otomatis untuk semua proyek lain
               </label>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200">
@@ -3246,7 +3175,7 @@ function CropImageModal({
               className="absolute border-2 border-white cursor-move"
             >
               <div className="absolute inset-0 pointer-events-none grid grid-cols-3 grid-rows-3">
-                {Array.from({ length: 9 }).map((_, i) => (
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                   <div key={i} className="border-r border-b border-white/30" />
                 ))}
               </div>
