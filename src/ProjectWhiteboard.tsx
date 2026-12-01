@@ -87,8 +87,8 @@ interface BoardItem {
 
 const GRID_SIZE = 24;
 const PAGE_GAP = 96;
-// Default warna Cover: rgb(37, 150, 190) = #2596be
-const DEFAULT_COVER_BG = "#2596be";
+// Default warna Cover: rgb(216, 211, 188) = #d8d3bc
+const DEFAULT_COVER_BG = "#d8d3bc";
 
 const STUDIO_LOGO_URL =
   "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
@@ -102,7 +102,7 @@ const COVER_SUBTITLE_PRESETS = [
 ];
 
 const COVER_BG_PRESETS = [
-  { hex: "#2596be", label: "Biru Cover Default (rgb 37,150,190)" },
+  { hex: "#d8d3bc", label: "Cover Default (rgb 216,211,188)" },
   { hex: "#f4f1ea", label: "Warm Paper" },
   { hex: "#ffffff", label: "Putih Bersih" },
   { hex: "#e7dfd3", label: "Sand / Cream" },
