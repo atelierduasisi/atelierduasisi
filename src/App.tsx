@@ -3161,10 +3161,11 @@ export default function App() {
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
                     Database portofolio masih kosong (Web Publik sedang
                     menampilkan karya bawaan). <br />
-                    Klik tombol{" "}
-                    <strong>Impor Karya Default ke Database</strong> di atas
-                    jika ingin mengedit, menghapus, atau menggeser susunan karya
-                    bawaan.
+                    Klik tombol <strong>
+                      Impor Karya Default ke Database
+                    </strong>{" "}
+                    di atas jika ingin mengedit, menghapus, atau menggeser
+                    susunan karya bawaan.
                   </div>
                 ) : (
                   publicPortfolio.map((proj, index) => (
