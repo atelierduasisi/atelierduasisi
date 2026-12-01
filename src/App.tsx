@@ -36,6 +36,7 @@ import {
   AlertCircle,
   RotateCcw,
   Upload,
+  Lock,
   X,
 } from "lucide-react";
 import { db } from "./firebase";
@@ -44,6 +45,7 @@ import StaffStudioManager from "./StaffStudioManager";
 import ProjectWhiteboard from "./ProjectWhiteboard";
 import ClientBriefPage from "./ClientBriefPage";
 import ClientBriefsAdmin from "./ClientBriefsAdmin";
+import MemberDetailModal from "./MemberDetailModal";
 import ProjectHubModal, {
   PACKAGE_OPTIONS,
   PackageId,
@@ -261,7 +263,7 @@ export default function App() {
   const [cmsReordering, setCmsReordering] = useState(false);
 
   // ==========================================
-  // STATE KANBAN, HUB CHAT/PROGRES & WHITEBOARD
+  // STATE KANBAN, HUB CHAT/PROGRES, WHITEBOARD & DETAIL ANGGOTA
   // ==========================================
   const [assistanceProjectId, setAssistanceProjectId] = useState<string | null>(
     null
@@ -290,6 +292,13 @@ export default function App() {
   const [colorPickerProjectId, setColorPickerProjectId] = useState<
     string | null
   >(null);
+  const [selectedMemberDetail, setSelectedMemberDetail] = useState<{
+    member: any;
+    initialTab: "attendance" | "progress" | "chat";
+  } | null>(null);
+  const [privateChatCounts, setPrivateChatCounts] = useState<{
+    [email: string]: number;
+  }>({});
 
   const studioLogoUrl =
     "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
@@ -741,6 +750,37 @@ export default function App() {
     return () => unsub();
   }, [currentUser]);
 
+  // ============================================================================
+  // HITUNG JUMLAH PESAN CHAT PRIBADI (PRINCIPAL <-> ANGGOTA)
+  // ============================================================================
+  useEffect(() => {
+    if (!currentUser) return;
+    const q = isPrincipal
+      ? collection(db, "private_chats")
+      : query(
+          collection(db, "private_chats"),
+          where("memberEmail", "==", currentEmailLower)
+        );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const counts: { [key: string]: number } = {};
+        snapshot.forEach((d) => {
+          const data = d.data() as any;
+          if (data.memberEmail) {
+            const em = String(data.memberEmail).toLowerCase();
+            counts[em] = (counts[em] || 0) + 1;
+          }
+        });
+        setPrivateChatCounts(counts);
+      },
+      (error) => {
+        console.error("Gagal memuat ringkasan chat pribadi:", error);
+      }
+    );
+    return () => unsub();
+  }, [currentUser, isPrincipal, currentEmailLower]);
+
   useEffect(() => {
     fetchPublicPortfolio();
   }, []);
@@ -1173,6 +1213,7 @@ export default function App() {
       setReportSubmitting(true);
       await addDoc(collection(db, "daily_reports"), {
         name: reportName,
+        email: currentEmailLower,
         project: reportProject,
         description: reportDesc,
         date: new Date().toLocaleDateString(),
@@ -2637,7 +2678,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* KANAN: KARTU PROFIL SAYA (GANTI FOTO & NAMA) */}
+              {/* KANAN: KARTU PROFIL SAYA (GANTI FOTO, NAMA & CHAT PRIBADI PRINCIPAL) */}
               <div className="lg:col-span-4 bg-white border border-neutral-200 p-6 flex flex-col justify-between gap-4">
                 <div className="flex items-center gap-4">
                   <div className="relative">
@@ -2673,13 +2714,39 @@ export default function App() {
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={openEditProfileModal}
-                  className="w-full border border-neutral-900 text-neutral-900 hover:bg-neutral-900 hover:text-white py-2 text-[11px] uppercase tracking-wider font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Edit2 size={13} /> Ganti Nama / Foto Profil
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={openEditProfileModal}
+                    className="w-full border border-neutral-900 text-neutral-900 hover:bg-neutral-900 hover:text-white py-2 text-[11px] uppercase tracking-wider font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit2 size={13} /> Ganti Nama / Foto Profil
+                  </button>
+                  {!isPrincipal && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedMemberDetail({
+                          member: {
+                            name: reportName || currentUser?.email || "Anggota",
+                            email: currentEmailLower,
+                            role: "Tim Studio / Magang",
+                            photoUrl: currentUserPhoto,
+                          },
+                          initialTab: "chat",
+                        })
+                      }
+                      className="w-full bg-neutral-900 hover:bg-neutral-800 text-white py-2 text-[11px] uppercase tracking-wider font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Lock size={12} /> Chat Pribadi Principal
+                      {(privateChatCounts[currentEmailLower] || 0) > 0 && (
+                        <span className="bg-white text-neutral-900 text-[10px] font-bold px-1.5 py-0.5 rounded-sm ml-1">
+                          {privateChatCounts[currentEmailLower]}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -2736,9 +2803,9 @@ export default function App() {
                     Status Kehadiran Tim Studio & Magang Hari Ini
                   </h3>
                   <p className="text-xs text-neutral-500 mt-0.5">
-                    Pantau langsung siapa yang sedang bekerja, izin tidak hadir
-                    beserta alasannya, selesai shift, atau belum absen (
-                    {todayFormattedIndo}).
+                    {isPrincipal
+                      ? `Klik nama anggota untuk cek riwayat absensi, progres pekerjaan personal, dan chat pribadi (${todayFormattedIndo}).`
+                      : `Pantau langsung siapa yang sedang bekerja, izin tidak hadir beserta alasannya, selesai shift, atau belum absen (${todayFormattedIndo}).`}
                   </p>
                 </div>
 
@@ -2779,72 +2846,126 @@ export default function App() {
                 </div>
               ) : (
                 <div className="p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {filteredTeamStatusList.map((member) => (
-                    <div
-                      key={member.email}
-                      className={`p-4 border flex flex-col justify-between gap-3 transition-all ${
-                        member.todayStatus === "Hadir"
-                          ? "border-emerald-200 bg-emerald-50/20"
-                          : member.todayStatus === "Izin"
-                          ? "border-rose-200 bg-rose-50/30"
-                          : "border-neutral-200 bg-white"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <UserAvatar
-                            name={member.name}
-                            photoUrl={member.photoUrl}
-                            sizeClass="w-11 h-11 text-xs"
-                          />
-                          <div className="min-w-0">
-                            <h4 className="text-sm font-semibold text-neutral-900 truncate">
-                              {member.name}
-                            </h4>
-                            <p className="text-[11px] text-neutral-500 truncate">
-                              {member.role}
-                            </p>
-                            <p className="text-[10px] text-neutral-400 truncate mt-0.5">
-                              Proyek: {member.project}
-                            </p>
+                  {filteredTeamStatusList.map((member) => {
+                    const memberEmailKey = (member.email || "").toLowerCase();
+                    const privCount = privateChatCounts[memberEmailKey] || 0;
+                    return (
+                      <div
+                        key={member.email}
+                        className={`p-4 border flex flex-col justify-between gap-3 transition-all ${
+                          member.todayStatus === "Hadir"
+                            ? "border-emerald-200 bg-emerald-50/20"
+                            : member.todayStatus === "Izin"
+                            ? "border-rose-200 bg-rose-50/30"
+                            : "border-neutral-200 bg-white"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div
+                            onClick={() => {
+                              if (isPrincipal) {
+                                setSelectedMemberDetail({
+                                  member,
+                                  initialTab: "attendance",
+                                });
+                              }
+                            }}
+                            className={`flex items-center gap-3 min-w-0 ${
+                              isPrincipal ? "cursor-pointer group" : ""
+                            }`}
+                          >
+                            <UserAvatar
+                              name={member.name}
+                              photoUrl={member.photoUrl}
+                              sizeClass="w-11 h-11 text-xs"
+                            />
+                            <div className="min-w-0">
+                              <h4
+                                className={`text-sm font-semibold text-neutral-900 truncate ${
+                                  isPrincipal ? "group-hover:underline" : ""
+                                }`}
+                              >
+                                {member.name}
+                              </h4>
+                              <p className="text-[11px] text-neutral-500 truncate">
+                                {member.role}
+                              </p>
+                              <p className="text-[10px] text-neutral-400 truncate mt-0.5">
+                                Proyek: {member.project}
+                              </p>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="space-y-2 pt-2 border-t border-neutral-200/70">
-                        <div className="flex items-center justify-between gap-2">
-                          {renderStatusBadge(member.todayStatus)}
-                          {member.todayStatus === "Hadir" &&
-                            member.todayCheckIn && (
-                              <span className="text-[10px] text-neutral-500">
-                                Masuk: {member.todayCheckIn}
-                              </span>
-                            )}
-                          {member.todayStatus === "Selesai" &&
-                            member.todayCheckOut && (
-                              <span className="text-[10px] text-neutral-500">
-                                Pulang: {member.todayCheckOut}
-                              </span>
-                            )}
-                          {member.todayStatus === "Izin" &&
-                            member.todayLeaveTime && (
-                              <span className="text-[10px] text-neutral-500">
-                                {member.todayLeaveTime}
-                              </span>
-                            )}
-                        </div>
-
-                        {member.todayStatus === "Izin" && (
-                          <div className="text-xs text-rose-800 bg-white border border-rose-200 p-2.5">
-                            <span className="text-[10px] uppercase tracking-wider font-semibold text-rose-600 block mb-0.5">
-                              Alasan Izin:
-                            </span>
-                            {member.todayReason || "Tidak ada keterangan"}
+                        <div className="space-y-2 pt-2 border-t border-neutral-200/70">
+                          <div className="flex items-center justify-between gap-2">
+                            {renderStatusBadge(member.todayStatus)}
+                            {member.todayStatus === "Hadir" &&
+                              member.todayCheckIn && (
+                                <span className="text-[10px] text-neutral-500">
+                                  Masuk: {member.todayCheckIn}
+                                </span>
+                              )}
+                            {member.todayStatus === "Selesai" &&
+                              member.todayCheckOut && (
+                                <span className="text-[10px] text-neutral-500">
+                                  Pulang: {member.todayCheckOut}
+                                </span>
+                              )}
+                            {member.todayStatus === "Izin" &&
+                              member.todayLeaveTime && (
+                                <span className="text-[10px] text-neutral-500">
+                                  {member.todayLeaveTime}
+                                </span>
+                              )}
                           </div>
-                        )}
+
+                          {member.todayStatus === "Izin" && (
+                            <div className="text-xs text-rose-800 bg-white border border-rose-200 p-2.5">
+                              <span className="text-[10px] uppercase tracking-wider font-semibold text-rose-600 block mb-0.5">
+                                Alasan Izin:
+                              </span>
+                              {member.todayReason || "Tidak ada keterangan"}
+                            </div>
+                          )}
+
+                          {isPrincipal && (
+                            <div className="flex items-center gap-1.5 pt-2 border-t border-neutral-200/60">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedMemberDetail({
+                                    member,
+                                    initialTab: "attendance",
+                                  })
+                                }
+                                className="flex-1 py-1.5 px-2 text-[10px] uppercase tracking-wider border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 font-medium cursor-pointer"
+                              >
+                                Absen & Progres
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedMemberDetail({
+                                    member,
+                                    initialTab: "chat",
+                                  })
+                                }
+                                className="flex-1 py-1.5 px-2 text-[10px] uppercase tracking-wider bg-neutral-900 hover:bg-neutral-800 text-white font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                <Lock size={10} /> Chat Pribadi
+                                {privCount > 0 && (
+                                  <span className="bg-white text-neutral-900 text-[9px] font-bold px-1 rounded-sm">
+                                    {privCount}
+                                  </span>
+                                )}
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -3040,11 +3161,10 @@ export default function App() {
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
                     Database portofolio masih kosong (Web Publik sedang
                     menampilkan karya bawaan). <br />
-                    Klik tombol <strong>
-                      Impor Karya Default ke Database
-                    </strong>{" "}
-                    di atas jika ingin mengedit, menghapus, atau menggeser
-                    susunan karya bawaan.
+                    Klik tombol{" "}
+                    <strong>Impor Karya Default ke Database</strong> di atas
+                    jika ingin mengedit, menghapus, atau menggeser susunan karya
+                    bawaan.
                   </div>
                 ) : (
                   publicPortfolio.map((proj, index) => (
@@ -3381,7 +3501,6 @@ export default function App() {
                               (t: any) => t.status === "done"
                             ).length;
 
-                            // Cocokkan avatar anggota proyek dari assignedEmails atau nama
                             const avatarMembers =
                               assignedList.length > 0
                                 ? assignedList.map((em) => {
@@ -4101,7 +4220,7 @@ export default function App() {
         )}
 
         {/* ================================================================ */}
-        {/* TAB TIM STUDIO (ADMIN): DAFTAR ANGGOTA + FOTO + STATUS HARI INI  */}
+        {/* TAB TIM STUDIO (ADMIN): DAFTAR ANGGOTA + DETAIL + CHAT PRIBADI   */}
         {/* ================================================================ */}
         {activeTab === "admin" && (
           <div className="space-y-5">
@@ -4112,9 +4231,9 @@ export default function App() {
                     Daftar Tim Studio & Status Kehadiran Hari Ini
                   </h3>
                   <p className="text-xs text-neutral-500 mt-0.5">
-                    Menampilkan foto profil, nama terbaru, proyek yang dipegang,
-                    serta status sedang bekerja / izin hari ini (
-                    {todayFormattedIndo}).
+                    {isPrincipal
+                      ? `Klik nama anggota untuk melihat riwayat absensi, progres pekerjaan personal, dan chat pribadi (${todayFormattedIndo}).`
+                      : `Menampilkan foto profil, nama terbaru, proyek yang dipegang, serta status sedang bekerja / izin hari ini (${todayFormattedIndo}).`}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -4154,53 +4273,106 @@ export default function App() {
                     ini.
                   </div>
                 ) : (
-                  filteredTeamStatusList.map((staff) => (
-                    <div
-                      key={staff.email}
-                      className="p-4 px-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 hover:bg-neutral-50"
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <UserAvatar
-                          name={staff.name}
-                          photoUrl={staff.photoUrl}
-                          sizeClass="w-11 h-11 text-xs"
-                        />
-                        <div className="min-w-0">
-                          <h4 className="font-semibold text-sm text-neutral-900 truncate">
-                            {staff.name}
-                          </h4>
-                          <p className="text-xs text-neutral-500 truncate">
-                            {staff.email} • {staff.role}
-                          </p>
-                          {staff.todayStatus === "Izin" && (
-                            <p className="text-xs text-rose-700 mt-1 bg-rose-50 px-2.5 py-1 border border-rose-200 inline-block">
-                              <strong>Alasan Izin:</strong>{" "}
-                              {staff.todayReason || "Tidak ada keterangan"}
+                  filteredTeamStatusList.map((staff) => {
+                    const staffEmailKey = (staff.email || "").toLowerCase();
+                    const privCount = privateChatCounts[staffEmailKey] || 0;
+                    return (
+                      <div
+                        key={staff.email}
+                        className="p-4 px-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 hover:bg-neutral-50"
+                      >
+                        <div
+                          onClick={() => {
+                            if (isPrincipal) {
+                              setSelectedMemberDetail({
+                                member: staff,
+                                initialTab: "attendance",
+                              });
+                            }
+                          }}
+                          className={`flex items-center gap-3.5 min-w-0 ${
+                            isPrincipal ? "cursor-pointer group" : ""
+                          }`}
+                        >
+                          <UserAvatar
+                            name={staff.name}
+                            photoUrl={staff.photoUrl}
+                            sizeClass="w-11 h-11 text-xs"
+                          />
+                          <div className="min-w-0">
+                            <h4
+                              className={`font-semibold text-sm text-neutral-900 truncate ${
+                                isPrincipal ? "group-hover:underline" : ""
+                              }`}
+                            >
+                              {staff.name}
+                            </h4>
+                            <p className="text-xs text-neutral-500 truncate">
+                              {staff.email} • {staff.role}
                             </p>
+                            {staff.todayStatus === "Izin" && (
+                              <p className="text-xs text-rose-700 mt-1 bg-rose-50 px-2.5 py-1 border border-rose-200 inline-block">
+                                <strong>Alasan Izin:</strong>{" "}
+                                {staff.todayReason || "Tidak ada keterangan"}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {renderStatusBadge(staff.todayStatus)}
+                          {staff.todayStatus === "Hadir" &&
+                            staff.todayCheckIn && (
+                              <span className="text-[11px] text-neutral-500">
+                                Masuk {staff.todayCheckIn}
+                              </span>
+                            )}
+                          {staff.todayStatus === "Selesai" &&
+                            staff.todayCheckOut && (
+                              <span className="text-[11px] text-neutral-500">
+                                Pulang {staff.todayCheckOut}
+                              </span>
+                            )}
+                          <span className="text-xs px-3 py-1 bg-neutral-100 text-neutral-800 border border-neutral-200">
+                            {staff.project}
+                          </span>
+                          {isPrincipal && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedMemberDetail({
+                                    member: staff,
+                                    initialTab: "attendance",
+                                  })
+                                }
+                                className="px-3 py-1 text-[10px] uppercase tracking-wider border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-900 font-medium cursor-pointer"
+                              >
+                                Detail & Progres
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedMemberDetail({
+                                    member: staff,
+                                    initialTab: "chat",
+                                  })
+                                }
+                                className="px-3 py-1 text-[10px] uppercase tracking-wider bg-neutral-900 hover:bg-neutral-800 text-white font-medium inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Lock size={11} /> Chat Pribadi
+                                {privCount > 0 && (
+                                  <span className="bg-white text-neutral-900 text-[9px] font-bold px-1 rounded-sm">
+                                    {privCount}
+                                  </span>
+                                )}
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {renderStatusBadge(staff.todayStatus)}
-                        {staff.todayStatus === "Hadir" &&
-                          staff.todayCheckIn && (
-                            <span className="text-[11px] text-neutral-500">
-                              Masuk {staff.todayCheckIn}
-                            </span>
-                          )}
-                        {staff.todayStatus === "Selesai" &&
-                          staff.todayCheckOut && (
-                            <span className="text-[11px] text-neutral-500">
-                              Pulang {staff.todayCheckOut}
-                            </span>
-                          )}
-                        <span className="text-xs px-3 py-1 bg-neutral-100 text-neutral-800 border border-neutral-200">
-                          {staff.project}
-                        </span>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -4618,6 +4790,23 @@ export default function App() {
           senderName={reportName || currentUser?.email || "Anggota Studio"}
           isPrincipal={isPrincipal}
           onClose={() => setWhiteboardProjectId(null)}
+        />
+      )}
+
+      {/* MODAL DETAIL PERSONAL STAFF / MAGANG (ABSENSI, PROGRES & CHAT PRIBADI) */}
+      {selectedMemberDetail && (
+        <MemberDetailModal
+          member={selectedMemberDetail.member}
+          currentUser={currentUser}
+          senderName={reportName || currentUser?.email || "Anggota Studio"}
+          isPrincipal={isPrincipal}
+          projectsList={projectsList}
+          initialTab={selectedMemberDetail.initialTab}
+          onClose={() => setSelectedMemberDetail(null)}
+          onOpenProject={(projId) => {
+            setSelectedMemberDetail(null);
+            setAssistanceProjectId(projId);
+          }}
         />
       )}
     </div>
