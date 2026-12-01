@@ -23,6 +23,8 @@ import {
   Minus,
   Crop,
   RotateCcw,
+  FileText,
+  Edit2,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -49,6 +51,7 @@ interface ProjectWhiteboardProps {
 type ToolType = "select" | "pan" | "pen" | "eraser";
 type PaperSizeId = "a4" | "a3" | "a2" | "a1" | "f4" | "slide";
 type PaperOrientation = "landscape" | "portrait";
+type CoverTheme = "light" | "dark";
 
 interface Point {
   x: number;
@@ -87,6 +90,14 @@ const PAGE_GAP = 96;
 
 const STUDIO_LOGO_URL =
   "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
+
+const COVER_SUBTITLE_PRESETS = [
+  "MOOD IMAGES FOR",
+  "CONCEPT DESIGN FOR",
+  "DESIGN DEVELOPMENT FOR",
+  "MATERIAL BOARD FOR",
+  "PRESENTATION FOR",
+];
 
 const PAPER_SIZES: {
   [key in PaperSizeId]: {
@@ -163,7 +174,15 @@ const PEN_COLORS = [
   { hex: "#059669", label: "Hijau ACC" },
 ];
 
-// Otomatis ubah link Google Drive mentah menjadi link gambar langsung
+function formatTodayDDMMYYYY(): string {
+  const d = new Date();
+  const day = d.getDate();
+  const month = d.getMonth() + 1;
+  return `${day < 10 ? "0" + day : day}-${
+    month < 10 ? "0" + month : month
+  }-${d.getFullYear()}`;
+}
+
 function convertDriveLink(rawUrl: string): string {
   const url = rawUrl.trim();
   const matchD = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
@@ -199,7 +218,6 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
-// Hitung kotak gambar yang proporsional saat foto dalam kondisi ter-crop
 function computeFittedCropBox(
   boxW: number,
   boxH: number,
@@ -215,7 +233,6 @@ function computeFittedCropBox(
   return { fitW: Math.max(10, fitW), fitH: Math.max(10, fitH) };
 }
 
-// Kompres gambar dari PC / Clipboard agar aman disimpan langsung di Firestore (< 500 KB)
 function compressImageBlob(
   blob: Blob
 ): Promise<{ dataUrl: string; width: number; height: number }> {
@@ -320,9 +337,20 @@ export default function ProjectWhiteboard({
   const [paperOrientation, setPaperOrientation] =
     useState<PaperOrientation>("landscape");
   const [pageCount, setPageCount] = useState<number>(1);
+  // activePageIndex: -1 = Cover, 0..N-1 = Lembar 1..N
   const [activePageIndex, setActivePageIndex] = useState<number>(0);
   const [showPrintArea, setShowPrintArea] = useState<boolean>(true);
   const [includeStudioFooter, setIncludeStudioFooter] = useState<boolean>(true);
+
+  // Pengaturan Lembar Cover Otomatis
+  const [includeCoverPage, setIncludeCoverPage] = useState<boolean>(true);
+  const [coverSubtitle, setCoverSubtitle] = useState<string>("MOOD IMAGES FOR");
+  const [coverTitle, setCoverTitle] = useState<string>(
+    String(project?.name || "").toUpperCase()
+  );
+  const [coverDate, setCoverDate] = useState<string>(formatTodayDDMMYYYY());
+  const [coverTheme, setCoverTheme] = useState<CoverTheme>("light");
+  const [showCoverModal, setShowCoverModal] = useState<boolean>(false);
 
   // Modal Crop Foto
   const [cropTargetItem, setCropTargetItem] = useState<BoardItem | null>(null);
@@ -385,6 +413,16 @@ export default function ProjectWhiteboard({
     paperOrientation === "landscape" ? spec.shortMm : spec.longMm;
   const footerHeightPx = includeStudioFooter ? spec.footerPx : 0;
   const pageStride = Math.ceil((paperW + PAGE_GAP) / GRID_SIZE) * GRID_SIZE;
+  const coverScale = Math.min(paperW, paperH) / 794;
+
+  const displayCoverTitle = (
+    coverTitle.trim() ||
+    String(project?.name || "NAMA PROYEK")
+  ).toUpperCase();
+  const displayCoverSubtitle = (
+    coverSubtitle.trim() || "MOOD IMAGES FOR"
+  ).toUpperCase();
+  const displayCoverDate = coverDate.trim() || formatTodayDDMMYYYY();
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -399,7 +437,7 @@ export default function ProjectWhiteboard({
   };
 
   // ============================================================================
-  // SINKRONISASI PENGATURAN KERTAS & JUMLAH LEMBAR PER PROYEK DI FIRESTORE
+  // SINKRONISASI PENGATURAN KERTAS, LEMBAR & COVER PER PROYEK DI FIRESTORE
   // ============================================================================
   useEffect(() => {
     const settingsRef = doc(db, "project_whiteboard_settings", project.id);
@@ -420,6 +458,21 @@ export default function ProjectWhiteboard({
           if (typeof data.pageCount === "number" && data.pageCount >= 1) {
             setPageCount(Math.min(20, Math.max(1, data.pageCount)));
           }
+          if (typeof data.includeCoverPage === "boolean") {
+            setIncludeCoverPage(data.includeCoverPage);
+          }
+          if (typeof data.coverSubtitle === "string") {
+            setCoverSubtitle(data.coverSubtitle);
+          }
+          if (typeof data.coverTitle === "string" && data.coverTitle.trim()) {
+            setCoverTitle(data.coverTitle);
+          }
+          if (typeof data.coverDate === "string" && data.coverDate.trim()) {
+            setCoverDate(data.coverDate);
+          }
+          if (data.coverTheme === "light" || data.coverTheme === "dark") {
+            setCoverTheme(data.coverTheme);
+          }
         }
       },
       (err) => {
@@ -433,6 +486,11 @@ export default function ProjectWhiteboard({
     paperSize?: PaperSizeId;
     paperOrientation?: PaperOrientation;
     pageCount?: number;
+    includeCoverPage?: boolean;
+    coverSubtitle?: string;
+    coverTitle?: string;
+    coverDate?: string;
+    coverTheme?: CoverTheme;
   }) => {
     try {
       await setDoc(
@@ -477,7 +535,7 @@ export default function ProjectWhiteboard({
     return () => unsub();
   }, [project.id]);
 
-  // Paskan lembar kerja tertentu ke tengah layar
+  // Paskan lembar tertentu (-1 = Cover, 0..N-1 = Hal 1..N) ke tengah layar
   const focusPage = (
     pageIdx: number,
     customPaperW = paperW,
@@ -507,7 +565,13 @@ export default function ProjectWhiteboard({
 
   useEffect(() => {
     const t = setTimeout(() => {
-      focusPage(Math.min(activePageIndex, Math.max(0, pageCount - 1)));
+      const clampedIdx =
+        activePageIndex === -1
+          ? includeCoverPage
+            ? -1
+            : 0
+          : Math.min(activePageIndex, Math.max(0, pageCount - 1));
+      focusPage(clampedIdx);
     }, 100);
     return () => clearTimeout(t);
   }, [paperSize, paperOrientation]);
@@ -520,6 +584,36 @@ export default function ProjectWhiteboard({
   const handleChangeOrientation = (nextOrient: PaperOrientation) => {
     setPaperOrientation(nextOrient);
     void saveBoardSettings({ paperOrientation: nextOrient });
+  };
+
+  const handleToggleCover = () => {
+    const nextVal = !includeCoverPage;
+    setIncludeCoverPage(nextVal);
+    void saveBoardSettings({ includeCoverPage: nextVal });
+    if (nextVal) {
+      setTimeout(() => focusPage(-1), 60);
+      showToast("Lembar Cover otomatis diaktifkan!");
+    } else {
+      if (activePageIndex === -1) {
+        setTimeout(() => focusPage(0), 60);
+      }
+      showToast("Lembar Cover dinonaktifkan.");
+    }
+  };
+
+  const handleSaveCoverSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveBoardSettings({
+      includeCoverPage: true,
+      coverSubtitle: coverSubtitle.trim() || "MOOD IMAGES FOR",
+      coverTitle: coverTitle.trim() || String(project?.name || ""),
+      coverDate: coverDate.trim() || formatTodayDDMMYYYY(),
+      coverTheme,
+    });
+    setIncludeCoverPage(true);
+    setShowCoverModal(false);
+    setTimeout(() => focusPage(-1), 60);
+    showToast("Tampilan Cover berhasil diperbarui!");
   };
 
   const handleAddPage = () => {
@@ -665,7 +759,7 @@ export default function ProjectWhiteboard({
           activeEl.tagName === "TEXTAREA" ||
           (activeEl as HTMLElement).isContentEditable);
 
-      if (isTyping || cropTargetItem) return;
+      if (isTyping || cropTargetItem || showCoverModal) return;
 
       const clip = e.clipboardData;
       if (!clip) return;
@@ -722,7 +816,7 @@ export default function ProjectWhiteboard({
 
     window.addEventListener("paste", handleGlobalPaste);
     return () => window.removeEventListener("paste", handleGlobalPaste);
-  }, [project.id, senderName, currentUser, cropTargetItem]);
+  }, [project.id, senderName, currentUser, cropTargetItem, showCoverModal]);
 
   // ============================================================================
   // DRAG & DROP FOTO DARI GALERI PC ATAU TAB WEBSITE LAIN
@@ -784,16 +878,22 @@ export default function ProjectWhiteboard({
   };
 
   // ============================================================================
-  // AUTO-RAPIKAN SEMUA FOTO KE DALAM GRID RAPI PER LEMBAR KERJA
+  // AUTO-RAPIKAN SEMUA FOTO KE DALAM GRID RAPI PER LEMBAR KERJA (ABAIKAN COVER)
   // ============================================================================
   const handleAutoArrangePhotosGrid = async () => {
-    const photos = items.filter((i) => i.type === "image");
+    const photos = items.filter((i) => {
+      if (i.type !== "image") return false;
+      // Jangan ganggu foto yang sengaja diletakkan di area Cover (x < -PAGE_GAP/2)
+      const centerX = i.x + (i.width || 336) / 2;
+      if (includeCoverPage && centerX < -PAGE_GAP / 2) return false;
+      return true;
+    });
+
     if (photos.length === 0) {
-      showToast("Belum ada foto di papan untuk dirapikan.");
+      showToast("Belum ada foto di lembar kerja untuk dirapikan.");
       return;
     }
 
-    // Kelompokkan foto berdasarkan lembar kerja terdekatnya
     const buckets: BoardItem[][] = [];
     for (let p = 0; p < pageCount; p++) {
       buckets.push([]);
@@ -803,7 +903,10 @@ export default function ProjectWhiteboard({
       const centerX = photo.x + (photo.width || 336) / 2;
       const idx = Math.max(
         0,
-        Math.min(pageCount - 1, Math.floor((centerX + PAGE_GAP / 2) / pageStride))
+        Math.min(
+          pageCount - 1,
+          Math.floor((centerX + PAGE_GAP / 2) / pageStride)
+        )
       );
       buckets[idx].push(photo);
     });
@@ -867,7 +970,7 @@ export default function ProjectWhiteboard({
   };
 
   // ============================================================================
-  // EXPORT SEMUA LEMBAR KERJA KE PDF MULTI-HALAMAN (A4/A3/A2/A1/F4/SLIDE)
+  // EXPORT COVER OTOMATIS + SEMUA LEMBAR KERJA KE PDF MULTI-HALAMAN
   // ============================================================================
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
@@ -899,10 +1002,7 @@ export default function ProjectWhiteboard({
       )
       .join("");
 
-    const sheetsHtml: string[] = [];
-
-    for (let p = 0; p < pageCount; p++) {
-      const pageLeft = p * pageStride;
+    const buildOverlaysForOrigin = (pageLeft: number) => {
       const pageRight = pageLeft + paperW;
 
       const pageFramesHtml = framesList
@@ -921,7 +1021,7 @@ export default function ProjectWhiteboard({
             f.y
           )};width:${pctW(w)};height:${pctH(
             h
-          )};background:rgba(255,255,255,0.75);border:1.5px dashed #a3a3a3;box-sizing:border-box;overflow:hidden;">
+          )};background:rgba(255,255,255,0.75);border:1.5px dashed #a3a3a3;box-sizing:border-box;overflow:hidden;z-index:10;">
             <div style="padding:5px 10px;border-bottom:1px solid #e5e5e5;background:#fafafa;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#404040;">
               ${escapeHtml(f.title || "Area Zona")}
             </div>
@@ -976,7 +1076,7 @@ export default function ProjectWhiteboard({
               c.y
             )};width:${pctW(w)};height:${pctH(
               h
-            )};background:#ffffff;border:1px solid #d4d4d4;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
+            )};background:#ffffff;border:1px solid #d4d4d4;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;z-index:20;">
               <div style="padding:4px 8px;background:#fafafa;border-bottom:1px solid #e5e5e5;font-size:10px;font-weight:600;color:#262626;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                 ${escapeHtml(c.title || "Referensi")}
               </div>
@@ -999,7 +1099,7 @@ export default function ProjectWhiteboard({
               pal.bg
             };border:1.5px solid ${
               pal.border
-            };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;">
+            };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;z-index:20;">
               <div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;color:#404040;">
                 ${escapeHtml(c.authorName || "Tim")}
               </div>
@@ -1012,11 +1112,95 @@ export default function ProjectWhiteboard({
           return `
           <div style="position:absolute;left:${pctX(relX)};top:${pctY(
             c.y
-          )};padding:2px 6px;font-size:17px;font-weight:700;color:#171717;white-space:nowrap;">
+          )};padding:2px 6px;font-size:17px;font-weight:700;color:#171717;white-space:nowrap;z-index:20;">
             ${escapeHtml(c.content || "")}
           </div>`;
         })
         .join("");
+
+      const pageStrokesSvg = `
+        <svg viewBox="${pageLeft} 0 ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;">
+          ${strokesHtml}
+        </svg>`;
+
+      return pageFramesHtml + pageCardsHtml + pageStrokesSvg;
+    };
+
+    const sheetsHtml: string[] = [];
+
+    // 1. LEMBAR COVER OTOMATIS (Gaya Cover Mood Images Atelier Duasisi)
+    if (includeCoverPage) {
+      const isDark = coverTheme === "dark";
+      const bgHex = isDark ? "#141414" : "#ffffff";
+      const textMain = isDark ? "#ffffff" : "#171717";
+      const textMuted = isDark ? "#a3a3a3" : "#737373";
+      const lineHex = isDark ? "#404040" : "#d4d4d4";
+
+      const padMm = Math.round(Math.min(paperWMm, paperHMm) * 0.11);
+      const subPt = Math.max(10, Math.round(11 * coverScale));
+      const titlePt = Math.max(28, Math.round(38 * coverScale));
+      const datePt = Math.max(11, Math.round(12 * coverScale));
+      const logoMm = Math.max(12, Math.round(14 * coverScale));
+
+      const coverLeft = -pageStride;
+
+      sheetsHtml.push(`
+        <div class="sheet" style="background:${bgHex};color:${textMain};page-break-after:always;break-after:page;">
+          <div style="position:absolute;inset:0;padding:${padMm}mm;display:flex;flex-direction:column;justify-content:space-between;z-index:2;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div style="font-size:${Math.max(
+                8,
+                Math.round(8.5 * coverScale)
+              )}pt;letter-spacing:3px;text-transform:uppercase;color:${textMuted};">
+                ATELIER DUASISI — ARCHITECTURE &amp; INTERIOR
+              </div>
+              <div style="font-size:${Math.max(
+                8,
+                Math.round(8.5 * coverScale)
+              )}pt;letter-spacing:2px;text-transform:uppercase;color:${textMuted};">
+                ${escapeHtml(project.category || "")}
+              </div>
+            </div>
+
+            <div style="margin:auto 0;max-width:85%;">
+              <div style="font-size:${subPt}pt;letter-spacing:0.28em;text-transform:uppercase;color:${textMuted};font-weight:500;margin-bottom:${Math.round(
+        5 * coverScale
+      )}mm;">
+                ${escapeHtml(displayCoverSubtitle)}
+              </div>
+              <div style="font-size:${titlePt}pt;line-height:1.08;letter-spacing:0.06em;text-transform:uppercase;font-weight:700;color:${textMain};word-break:break-word;">
+                ${escapeHtml(displayCoverTitle)}
+              </div>
+              <div style="width:${Math.round(
+                28 * coverScale
+              )}mm;height:1.5px;background:${textMain};margin:${Math.round(
+        8 * coverScale
+      )}mm 0 ${Math.round(5 * coverScale)}mm 0;"></div>
+              <div style="font-size:${datePt}pt;letter-spacing:0.24em;color:${textMuted};font-weight:500;">
+                ${escapeHtml(displayCoverDate)}
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid ${lineHex};padding-top:${Math.round(
+        5 * coverScale
+      )}mm;">
+              <div style="font-size:${Math.max(
+                7.5,
+                Math.round(8 * coverScale)
+              )}pt;letter-spacing:1.5px;text-transform:uppercase;color:${textMuted};">
+                PEKANBARU, RIAU — INDONESIA
+              </div>
+              <img src="${STUDIO_LOGO_URL}" style="width:${logoMm}mm;height:${logoMm}mm;border-radius:50%;object-fit:cover;background:#ffffff;border:1px solid ${lineHex};" />
+            </div>
+          </div>
+          ${buildOverlaysForOrigin(coverLeft)}
+        </div>
+      `);
+    }
+
+    // 2. LEMBAR KERJA 1 .. N
+    for (let p = 0; p < pageCount; p++) {
+      const pageLeft = p * pageStride;
 
       const footerHtml = includeStudioFooter
         ? `
@@ -1039,7 +1223,7 @@ export default function ProjectWhiteboard({
               )}px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">ATELIER DUASISI</div>
               <div style="font-size:${Math.round(
                 8 * footerScale
-              )}px;letter-spacing:1.2px;text-transform:uppercase;color:#737373;">Architecture & Interior Design Studio</div>
+              )}px;letter-spacing:1.2px;text-transform:uppercase;color:#737373;">Architecture &amp; Interior Design Studio</div>
             </div>
           </div>
           <div style="text-align:center;">
@@ -1076,21 +1260,22 @@ export default function ProjectWhiteboard({
 
       sheetsHtml.push(`
         <div class="sheet" style="${pageBreakStyle}">
-          ${pageFramesHtml}
-          ${pageCardsHtml}
-          <svg viewBox="${pageLeft} 0 ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;">
-            ${strokesHtml}
-          </svg>
+          ${buildOverlaysForOrigin(pageLeft)}
           ${footerHtml}
         </div>
       `);
     }
 
+    const totalPdfPages = pageCount + (includeCoverPage ? 1 : 0);
+    const labelSheetInfo = includeCoverPage
+      ? `Cover + ${pageCount} Lembar (${totalPdfPages} Hal)`
+      : `${pageCount} Lembar`;
+
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8" />
-<title>Whiteboard_${escapeHtml(project.name)}_${spec.label}_${pageCount}Hal</title>
+<title>Moodboard_${escapeHtml(project.name)}_${spec.label}</title>
 <style>
   @page {
     size: ${paperWMm}mm ${paperHMm}mm;
@@ -1154,7 +1339,7 @@ export default function ProjectWhiteboard({
 <body>
   <div class="toolbar-no-print">
     <div>
-      <strong>Pratinjau PDF — ${pageCount} Lembar (${
+      <strong>Pratinjau PDF — ${labelSheetInfo} (${
         spec.label
       } ${paperOrientation.toUpperCase()} — ${paperWMm} × ${paperHMm} mm)</strong>
       — Pilih tujuan <em>Simpan sebagai PDF / Save as PDF</em> dan aktifkan <em>Background graphics</em>.
@@ -1509,6 +1694,9 @@ export default function ProjectWhiteboard({
     pageIndices.push(i);
   }
 
+  const totalPdfSheets = pageCount + (includeCoverPage ? 1 : 0);
+  const isDarkCover = coverTheme === "dark";
+
   return (
     <div
       className="fixed inset-0 z-50 bg-neutral-100 flex flex-col font-sans select-none"
@@ -1532,7 +1720,7 @@ export default function ProjectWhiteboard({
         }}
       />
 
-      {/* HEADER ATAS + KONTROL KERTAS (A4-A1), MULTI-LEMBAR, GRID & EXPORT PDF */}
+      {/* HEADER ATAS + KONTROL COVER, KERTAS (A4-A1), MULTI-LEMBAR & EXPORT PDF */}
       <div className="bg-white border-b border-neutral-200 px-3 md:px-5 py-2.5 flex flex-wrap justify-between items-center gap-2 z-30 shadow-sm">
         <div className="flex items-center gap-2.5">
           <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
@@ -1551,8 +1739,32 @@ export default function ProjectWhiteboard({
           </div>
         </div>
 
-        {/* KONTROL GRID, KERTAS PDF, LEMBAR KERJA & ZOOM */}
+        {/* KONTROL COVER, GRID, KERTAS PDF, LEMBAR KERJA & ZOOM */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Toggle Cover Otomatis + Edit Cover */}
+          <div className="flex items-center border border-neutral-300 bg-white">
+            <button
+              type="button"
+              onClick={handleToggleCover}
+              title="Aktifkan / Nonaktifkan lembar Cover otomatis"
+              className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer ${
+                includeCoverPage
+                  ? "bg-neutral-900 text-white font-semibold"
+                  : "bg-white text-neutral-600 hover:bg-neutral-100"
+              }`}
+            >
+              <FileText size={13} /> Cover
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCoverModal(true)}
+              title="Edit teks, tanggal & tema lembar Cover"
+              className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-neutral-700 hover:bg-neutral-100 border-l border-neutral-300 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Edit2 size={12} /> Edit
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setSnapToGrid(!snapToGrid)}
@@ -1648,7 +1860,7 @@ export default function ProjectWhiteboard({
             onClick={handleExportPDF}
             className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Printer size={13} /> Export PDF ({pageCount})
+            <Printer size={13} /> Export PDF ({totalPdfSheets})
           </button>
 
           {/* Kontrol Zoom */}
@@ -1878,7 +2090,7 @@ export default function ProjectWhiteboard({
           </div>
         )}
 
-        {/* BAR BAWAH: TIPS, NAVIGATOR LEMBAR KERJA & TOGGLE KOP PDF */}
+        {/* BAR BAWAH: TIPS, NAVIGATOR COVER + LEMBAR KERJA & TOGGLE KOP PDF */}
         <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
           <div className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-600 pointer-events-auto shadow-sm hidden lg:block">
             {tool === "pen"
@@ -1888,11 +2100,24 @@ export default function ProjectWhiteboard({
               : "Tarik foto dari PC • Copy foto web lalu Ctrl+V • Klik foto lalu ikon Crop untuk memotong"}
           </div>
 
-          {/* Navigator Lompat Cepat Antar Lembar Kerja */}
+          {/* Navigator Lompat Cepat Cover & Antar Lembar Kerja */}
           <div className="bg-white/95 backdrop-blur border border-neutral-200 px-2 py-1 flex items-center gap-1 pointer-events-auto shadow-sm overflow-x-auto max-w-full">
             <span className="text-[10px] uppercase tracking-wider text-neutral-400 px-1.5">
-              Lembar:
+              Halaman:
             </span>
+            {includeCoverPage && (
+              <button
+                type="button"
+                onClick={() => focusPage(-1)}
+                className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer transition-all inline-flex items-center gap-1 ${
+                  activePageIndex === -1
+                    ? "bg-neutral-900 text-white font-semibold"
+                    : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
+                }`}
+              >
+                <FileText size={10} /> Cover
+              </button>
+            )}
             {pageIndices.map((idx) => (
               <button
                 key={idx}
@@ -1968,7 +2193,169 @@ export default function ProjectWhiteboard({
             }}
             className="absolute top-0 left-0 w-0 h-0"
           >
-            {/* GARIS PUTUS-PUTUS BATAS AREA EXPORT PDF (MULTI-LEMBAR) */}
+            {/* LEMBAR COVER OTOMATIS (DI KIRI LEMBAR 1: x = -pageStride) */}
+            {showPrintArea && includeCoverPage && (
+              <div
+                style={{
+                  left: -pageStride,
+                  top: 0,
+                  width: paperW,
+                  height: paperH,
+                  backgroundColor: isDarkCover ? "#141414" : "#ffffff",
+                  color: isDarkCover ? "#ffffff" : "#171717",
+                  pointerEvents: "none",
+                }}
+                className="absolute border-2 border-dashed border-neutral-900 shadow-md z-0"
+              >
+                {/* Label di atas bingkai Cover */}
+                <div
+                  style={{
+                    top: -Math.round(
+                      28 * Math.min(1.6, spec.footerPx / 48)
+                    ),
+                  }}
+                  className="absolute left-0 flex items-center gap-2 whitespace-nowrap"
+                >
+                  <span
+                    style={{
+                      fontSize: `${Math.round(
+                        10 * Math.min(1.6, spec.footerPx / 48)
+                      )}px`,
+                    }}
+                    className="bg-neutral-900 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
+                  >
+                    COVER OTOMATIS — {spec.label}{" "}
+                    {paperOrientation.toUpperCase()} ({paperWMm} × {paperHMm}{" "}
+                    mm)
+                  </span>
+                  <span className="text-[11px] text-neutral-500">
+                    Klik &quot;Edit&quot; di sebelah tombol Cover untuk ubah
+                    teks/tanggal/tema
+                  </span>
+                </div>
+
+                {/* Desain Cover Moodboard Minimalis Atelier Duasisi */}
+                <div
+                  style={{
+                    padding: `${Math.round(
+                      Math.min(paperW, paperH) * 0.11
+                    )}px`,
+                  }}
+                  className="w-full h-full flex flex-col justify-between"
+                >
+                  <div className="flex justify-between items-center">
+                    <span
+                      style={{
+                        fontSize: `${Math.max(
+                          10,
+                          Math.round(11 * coverScale)
+                        )}px`,
+                        color: isDarkCover ? "#a3a3a3" : "#737373",
+                      }}
+                      className="uppercase tracking-[0.26em] font-medium"
+                    >
+                      ATELIER DUASISI — ARCHITECTURE &amp; INTERIOR
+                    </span>
+                    <span
+                      style={{
+                        fontSize: `${Math.max(
+                          10,
+                          Math.round(11 * coverScale)
+                        )}px`,
+                        color: isDarkCover ? "#a3a3a3" : "#737373",
+                      }}
+                      className="uppercase tracking-[0.2em]"
+                    >
+                      {project.category || ""}
+                    </span>
+                  </div>
+
+                  <div className="my-auto max-w-[85%]">
+                    <p
+                      style={{
+                        fontSize: `${Math.max(
+                          13,
+                          Math.round(15 * coverScale)
+                        )}px`,
+                        color: isDarkCover ? "#a3a3a3" : "#737373",
+                        marginBottom: `${Math.round(18 * coverScale)}px`,
+                      }}
+                      className="uppercase tracking-[0.28em] font-medium"
+                    >
+                      {displayCoverSubtitle}
+                    </p>
+                    <h1
+                      style={{
+                        fontSize: `${Math.max(
+                          38,
+                          Math.round(52 * coverScale)
+                        )}px`,
+                        lineHeight: 1.08,
+                        color: isDarkCover ? "#ffffff" : "#171717",
+                      }}
+                      className="uppercase tracking-[0.06em] font-bold break-words"
+                    >
+                      {displayCoverTitle}
+                    </h1>
+                    <div
+                      style={{
+                        width: `${Math.round(108 * coverScale)}px`,
+                        height: "2px",
+                        backgroundColor: isDarkCover ? "#ffffff" : "#171717",
+                        marginTop: `${Math.round(28 * coverScale)}px`,
+                        marginBottom: `${Math.round(18 * coverScale)}px`,
+                      }}
+                    />
+                    <p
+                      style={{
+                        fontSize: `${Math.max(
+                          14,
+                          Math.round(16 * coverScale)
+                        )}px`,
+                        color: isDarkCover ? "#a3a3a3" : "#737373",
+                      }}
+                      className="tracking-[0.24em] font-medium"
+                    >
+                      {displayCoverDate}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{
+                      borderTop: `1px solid ${
+                        isDarkCover ? "#404040" : "#d4d4d4"
+                      }`,
+                      paddingTop: `${Math.round(18 * coverScale)}px`,
+                    }}
+                    className="flex justify-between items-end"
+                  >
+                    <span
+                      style={{
+                        fontSize: `${Math.max(
+                          9,
+                          Math.round(10 * coverScale)
+                        )}px`,
+                        color: isDarkCover ? "#a3a3a3" : "#737373",
+                      }}
+                      className="uppercase tracking-[0.2em]"
+                    >
+                      PEKANBARU, RIAU — INDONESIA
+                    </span>
+                    <img
+                      src={STUDIO_LOGO_URL}
+                      alt="Atelier Duasisi Logo"
+                      style={{
+                        width: `${Math.max(44, Math.round(54 * coverScale))}px`,
+                        height: `${Math.max(44, Math.round(54 * coverScale))}px`,
+                      }}
+                      className="rounded-full object-cover bg-white border border-neutral-300"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* GARIS PUTUS-PUTUS BATAS AREA EXPORT PDF (MULTI-LEMBAR 1..N) */}
             {showPrintArea &&
               pageIndices.map((pIdx) => {
                 const pageLeft = pIdx * pageStride;
@@ -1985,9 +2372,10 @@ export default function ProjectWhiteboard({
                     }}
                     className="absolute bg-white/85 border-2 border-dashed border-rose-500 shadow-sm z-0"
                   >
-                    {/* Label Batas Area PDF di atas bingkai */}
                     <div
-                      style={{ top: -Math.round(28 * Math.min(1.6, footerScale)) }}
+                      style={{
+                        top: -Math.round(28 * Math.min(1.6, footerScale)),
+                      }}
                       className="absolute left-0 flex items-center gap-2 whitespace-nowrap"
                     >
                       <span
@@ -2009,7 +2397,6 @@ export default function ProjectWhiteboard({
                       )}
                     </div>
 
-                    {/* Pratinjau Kop / Footer Atelier Duasisi di bagian bawah kertas */}
                     {includeStudioFooter && (
                       <div
                         style={{
@@ -2044,7 +2431,7 @@ export default function ProjectWhiteboard({
                               }}
                               className="uppercase tracking-[0.15em] text-neutral-400"
                             >
-                              Architecture & Interior Design Studio
+                              Architecture &amp; Interior Design Studio
                             </p>
                           </div>
                         </div>
@@ -2171,7 +2558,6 @@ export default function ProjectWhiteboard({
               const item = getMergedItem(raw);
               const isSelected = selectedId === item.id;
 
-              // A. STICKY NOTE
               if (item.type === "sticky") {
                 const palette =
                   STICKY_COLORS.find((c) => c.id === item.color) ||
@@ -2266,7 +2652,6 @@ export default function ProjectWhiteboard({
                 );
               }
 
-              // B. PIN GAMBAR / DENAH / RENDER (MENDUKUNG CROP NON-DESTRUKTIF)
               if (item.type === "image") {
                 const cardW = item.width || 336;
                 const cardH = item.height || 240;
@@ -2397,7 +2782,6 @@ export default function ProjectWhiteboard({
                 );
               }
 
-              // C. TEKS BEBAS
               return (
                 <div
                   key={item.id}
@@ -2494,6 +2878,138 @@ export default function ProjectWhiteboard({
           </div>
         </div>
       </div>
+
+      {/* MODAL EDIT COVER OTOMATIS */}
+      {showCoverModal && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-200 w-full max-w-md p-6 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
+              <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 flex items-center gap-2">
+                <FileText size={16} /> Pengaturan Lembar Cover
+              </h4>
+              <button
+                type="button"
+                onClick={() => setShowCoverModal(false)}
+                className="text-neutral-400 hover:text-neutral-900 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCoverSettings} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">
+                  Teks Atas (Subtitle Cover)
+                </label>
+                <input
+                  type="text"
+                  value={coverSubtitle}
+                  onChange={(e) => setCoverSubtitle(e.target.value)}
+                  placeholder="MOOD IMAGES FOR"
+                  className="w-full px-3 py-2 border border-neutral-300 text-xs uppercase tracking-wider focus:outline-none focus:border-neutral-900"
+                />
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {COVER_SUBTITLE_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCoverSubtitle(preset)}
+                      className={`px-2 py-0.5 text-[9px] uppercase tracking-wider border cursor-pointer ${
+                        coverSubtitle.toUpperCase() === preset
+                          ? "bg-neutral-900 text-white border-neutral-900"
+                          : "bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">
+                  Nama Proyek di Cover
+                </label>
+                <input
+                  type="text"
+                  value={coverTitle}
+                  onChange={(e) => setCoverTitle(e.target.value)}
+                  placeholder={String(project?.name || "").toUpperCase()}
+                  className="w-full px-3 py-2 border border-neutral-300 text-sm font-semibold uppercase focus:outline-none focus:border-neutral-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1">
+                  Tanggal Cover (DD-MM-YYYY)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={coverDate}
+                    onChange={(e) => setCoverDate(e.target.value)}
+                    placeholder="01-12-2026"
+                    className="flex-1 px-3 py-2 border border-neutral-300 text-xs tracking-wider focus:outline-none focus:border-neutral-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCoverDate(formatTodayDDMMYYYY())}
+                    className="px-3 py-2 text-[10px] uppercase tracking-wider border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                  >
+                    Hari Ini
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+                  Tema Latar Cover
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCoverTheme("light")}
+                    className={`p-2.5 border text-xs font-medium cursor-pointer ${
+                      coverTheme === "light"
+                        ? "border-neutral-900 bg-neutral-50 text-neutral-900 font-semibold ring-1 ring-neutral-900"
+                        : "border-neutral-200 bg-white text-neutral-500"
+                    }`}
+                  >
+                    Putih Minimalis
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCoverTheme("dark")}
+                    className={`p-2.5 border text-xs font-medium cursor-pointer ${
+                      coverTheme === "dark"
+                        ? "border-neutral-900 bg-neutral-900 text-white font-semibold"
+                        : "border-neutral-200 bg-neutral-800 text-neutral-300"
+                    }`}
+                  >
+                    Hitam Elegan
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200">
+                <button
+                  type="button"
+                  onClick={() => setShowCoverModal(false)}
+                  className="px-4 py-2 text-xs uppercase tracking-wider border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 text-xs uppercase tracking-wider bg-neutral-900 hover:bg-neutral-800 text-white font-semibold cursor-pointer"
+                >
+                  Simpan Cover
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* MODAL TEMPEL GAMBAR VIA LINK */}
       {showImageModal && (
@@ -2669,7 +3185,6 @@ function CropImageModal({
 
   const applyAspectPreset = (targetRatio: number) => {
     const imgRatio = natSize.w / natSize.h;
-    // w_pct / h_pct = targetRatio / imgRatio
     const pctRatio = targetRatio / imgRatio;
     let w = 85;
     let h = w / pctRatio;
@@ -2753,7 +3268,6 @@ function CropImageModal({
           </button>
         </div>
 
-        {/* Preset Rasio Cepat */}
         <div className="px-5 py-2.5 border-b border-neutral-200 flex flex-wrap items-center gap-1.5 bg-white">
           <span className="text-[10px] uppercase tracking-wider text-neutral-400 mr-1">
             Rasio:
@@ -2795,7 +3309,6 @@ function CropImageModal({
           </button>
         </div>
 
-        {/* Area Pratinjau Crop */}
         <div className="p-6 bg-neutral-900 flex items-center justify-center overflow-hidden">
           <div
             ref={boxRef}
@@ -2814,7 +3327,6 @@ function CropImageModal({
               className="max-h-[55vh] max-w-full block pointer-events-none select-none"
             />
 
-            {/* Kotak Seleksi Crop */}
             <div
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -2834,7 +3346,6 @@ function CropImageModal({
               }}
               className="absolute border-2 border-white cursor-move"
             >
-              {/* Garis bantu rule of thirds */}
               <div className="absolute inset-0 pointer-events-none grid grid-cols-3 grid-rows-3">
                 <div className="border-r border-b border-white/30" />
                 <div className="border-r border-b border-white/30" />
@@ -2847,7 +3358,6 @@ function CropImageModal({
                 <div />
               </div>
 
-              {/* 4 Handle Sudut */}
               <div
                 onPointerDown={(e) => {
                   e.stopPropagation();
@@ -2900,7 +3410,6 @@ function CropImageModal({
           </div>
         </div>
 
-        {/* Footer Aksi */}
         <div className="px-5 py-3.5 border-t border-neutral-200 bg-white flex justify-end gap-2">
           <button
             type="button"
