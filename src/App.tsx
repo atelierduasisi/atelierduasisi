@@ -42,6 +42,8 @@ import { db } from "./firebase";
 import InternshipManager from "./InternshipManager";
 import StaffStudioManager from "./StaffStudioManager";
 import ProjectWhiteboard from "./ProjectWhiteboard";
+import ClientBriefPage from "./ClientBriefPage";
+import ClientBriefsAdmin from "./ClientBriefsAdmin";
 import ProjectHubModal, {
   PACKAGE_OPTIONS,
   PackageId,
@@ -181,8 +183,13 @@ export default function App() {
     "landing" | "login" | "portal"
   >("landing");
   const [landingTab, setLandingTab] = useState<
-    "home" | "about" | "portfolio" | "competition" | "contact"
-  >("home");
+    "home" | "about" | "portfolio" | "competition" | "contact" | "brief"
+  >(() => {
+    const search = (window.location.search || "").toLowerCase();
+    return search.indexOf("brief") !== -1 || search.indexOf("kuesioner") !== -1
+      ? "brief"
+      : "home";
+  });
   const [portfolioSubCategory, setPortfolioSubCategory] = useState<
     "all" | "commercial" | "residential" | "social" | "competition"
   >("all");
@@ -654,7 +661,9 @@ export default function App() {
       (s) => s.email.toLowerCase() === email
     );
     setReportName(
-      matched ? matched.name : currentUser.displayName || currentUser.email || ""
+      matched
+        ? matched.name
+        : currentUser.displayName || currentUser.email || ""
     );
   }, [currentUser, isPrincipal, firestoreStaff, userProfilesMap]);
 
@@ -984,9 +993,7 @@ export default function App() {
     colorHex: string
   ) => {
     setProjectsList((prev) =>
-      prev.map((p) =>
-        p.id === projectId ? { ...p, titleColor: colorHex } : p
-      )
+      prev.map((p) => (p.id === projectId ? { ...p, titleColor: colorHex } : p))
     );
     try {
       await updateDoc(doc(db, "projects", projectId), {
@@ -1602,13 +1609,14 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="hidden md:flex items-center gap-10">
+          <nav className="hidden md:flex items-center gap-8 lg:gap-10">
             {[
               { id: "home", label: "Index" },
               { id: "about", label: "Studio" },
               { id: "portfolio", label: "Works" },
               { id: "competition", label: "Competitions" },
               { id: "contact", label: "Contact" },
+              { id: "brief", label: "Start Project" },
             ].map((item) => (
               <button
                 key={item.id}
@@ -1616,6 +1624,8 @@ export default function App() {
                 className={`text-[11px] uppercase tracking-[0.22em] transition-all cursor-pointer pb-1 ${
                   landingTab === item.id
                     ? "text-neutral-900 font-semibold border-b border-neutral-900"
+                    : item.id === "brief"
+                    ? "text-neutral-900 font-medium hover:opacity-70"
                     : "text-neutral-400 hover:text-neutral-800"
                 }`}
               >
@@ -1634,18 +1644,19 @@ export default function App() {
           </div>
         </header>
 
-        <div className="flex md:hidden justify-around border-b border-neutral-200 py-3 bg-neutral-50 px-2 overflow-x-auto">
+        <div className="flex md:hidden justify-around border-b border-neutral-200 py-3 bg-neutral-50 px-2 overflow-x-auto gap-1">
           {[
             { id: "home", label: "Index" },
             { id: "about", label: "Studio" },
             { id: "portfolio", label: "Works" },
             { id: "competition", label: "Competitions" },
             { id: "contact", label: "Contact" },
+            { id: "brief", label: "Start Project" },
           ].map((item) => (
             <button
               key={item.id}
               onClick={() => setLandingTab(item.id as any)}
-              className={`text-[10px] uppercase tracking-[0.18em] px-2 py-1 ${
+              className={`text-[10px] uppercase tracking-[0.18em] px-2 py-1 whitespace-nowrap ${
                 landingTab === item.id
                   ? "text-neutral-900 font-bold underline"
                   : "text-neutral-400"
@@ -1736,12 +1747,18 @@ export default function App() {
                       Kami mengusung pendekatan desain yang mengedepankan
                       keseimbangan antara fungsi, estetika, dan keberlanjutan.
                     </p>
-                    <div className="pt-4">
+                    <div className="pt-4 flex flex-wrap items-center gap-6">
                       <button
                         onClick={() => setLandingTab("about")}
                         className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-neutral-900 font-medium border-b border-neutral-900 pb-1 hover:opacity-60 transition-opacity cursor-pointer"
                       >
                         Read Studio Profile <ArrowUpRight size={14} />
+                      </button>
+                      <button
+                        onClick={() => setLandingTab("brief")}
+                        className="inline-flex items-center gap-2 bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-[11px] uppercase tracking-[0.2em] font-medium transition-all cursor-pointer"
+                      >
+                        Start a Project <ArrowUpRight size={14} />
                       </button>
                     </div>
                   </div>
@@ -1964,13 +1981,21 @@ export default function App() {
 
           {landingTab === "contact" && (
             <div className="max-w-5xl mx-auto px-6 md:px-14 py-20 space-y-16">
-              <div className="border-b border-neutral-200 pb-8">
-                <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
-                  Inquiries & Collaboration
-                </span>
-                <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">
-                  Contact Studio
-                </h2>
+              <div className="border-b border-neutral-200 pb-8 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+                <div>
+                  <span className="text-[10px] uppercase tracking-[0.25em] text-neutral-400 block mb-2">
+                    Inquiries & Collaboration
+                  </span>
+                  <h2 className="text-3xl md:text-4xl font-light text-neutral-900 tracking-wide">
+                    Contact Studio
+                  </h2>
+                </div>
+                <button
+                  onClick={() => setLandingTab("brief")}
+                  className="bg-neutral-900 hover:bg-neutral-800 text-white px-5 py-2.5 text-[11px] uppercase tracking-[0.2em] font-medium inline-flex items-center gap-2 cursor-pointer"
+                >
+                  Isi Kuesioner Proyek <ArrowUpRight size={14} />
+                </button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
                 <div className="space-y-2">
@@ -2023,6 +2048,10 @@ export default function App() {
                 </div>
               </div>
             </div>
+          )}
+
+          {landingTab === "brief" && (
+            <ClientBriefPage onBack={() => setLandingTab("home")} />
           )}
         </main>
 
@@ -2191,6 +2220,16 @@ export default function App() {
         {isPrincipal && (
           <>
             <button
+              onClick={() => setActiveTab("briefs")}
+              className={`px-3 py-1.5 whitespace-nowrap rounded ${
+                activeTab === "briefs"
+                  ? "bg-neutral-900 text-white font-semibold"
+                  : "bg-neutral-100 text-neutral-700"
+              }`}
+            >
+              Brief & Penawaran
+            </button>
+            <button
               onClick={() => setActiveTab("manage")}
               className={`px-3 py-1.5 whitespace-nowrap rounded ${
                 activeTab === "manage"
@@ -2308,6 +2347,16 @@ export default function App() {
 
               {isPrincipal && (
                 <>
+                  <button
+                    onClick={() => setActiveTab("briefs")}
+                    className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                      activeTab === "briefs"
+                        ? "bg-white text-neutral-900 font-semibold"
+                        : "hover:bg-neutral-800 text-neutral-400"
+                    }`}
+                  >
+                    <FileText size={16} /> Brief & Penawaran
+                  </button>
                   <button
                     onClick={() => setActiveTab("manage")}
                     className={`flex items-center gap-3 w-full px-4 py-2.5 text-xs uppercase tracking-wider transition-all cursor-pointer ${
@@ -2802,6 +2851,14 @@ export default function App() {
           </div>
         )}
 
+        {/* TAB BRIEF KLIEN & PENAWARAN — KHUSUS ADMIN / PRINCIPAL */}
+        {activeTab === "briefs" && isPrincipal && (
+          <ClientBriefsAdmin
+            isPrincipal={isPrincipal}
+            onProjectCreated={fetchProjects}
+          />
+        )}
+
         {/* TAB CMS - HANYA PRINCIPAL */}
         {activeTab === "cms" && isPrincipal && (
           <div className="space-y-8">
@@ -2983,10 +3040,11 @@ export default function App() {
                   <div className="p-8 text-center text-neutral-500 text-xs border border-neutral-200 bg-neutral-50">
                     Database portofolio masih kosong (Web Publik sedang
                     menampilkan karya bawaan). <br />
-                    Klik tombol{" "}
-                    <strong>Impor Karya Default ke Database</strong> di atas
-                    jika ingin mengedit, menghapus, atau menggeser susunan karya
-                    bawaan.
+                    Klik tombol <strong>
+                      Impor Karya Default ke Database
+                    </strong>{" "}
+                    di atas jika ingin mengedit, menghapus, atau menggeser
+                    susunan karya bawaan.
                   </div>
                 ) : (
                   publicPortfolio.map((proj, index) => (
@@ -3869,10 +3927,7 @@ export default function App() {
               <h3 className="text-base font-semibold text-neutral-900 mb-4 flex items-center gap-2">
                 <PlusCircle size={18} /> Tambah Proyek Desain Baru (Internal)
               </h3>
-              <form
-                onSubmit={(e) => handleAddProject(e)}
-                className="space-y-4"
-              >
+              <form onSubmit={(e) => handleAddProject(e)} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs text-neutral-600 mb-1">
@@ -4029,8 +4084,8 @@ export default function App() {
               </h3>
               <p className="text-xs text-neutral-500 mb-4">
                 Untuk mengatur jenis paket dan anggota pemegang proyek lama,
-                buka <strong>Ruang Proyek → Chat & Progres → Paket & Tim</strong>
-                .
+                buka{" "}
+                <strong>Ruang Proyek → Chat & Progres → Paket & Tim</strong>.
               </p>
               <div className="space-y-4">
                 {projectsList.map((project) => (
@@ -4473,8 +4528,7 @@ export default function App() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
                   {combinedTeamList.map((member) => {
                     const lower = member.email.toLowerCase();
-                    const checked =
-                      newProjAssignedEmails.indexOf(lower) !== -1;
+                    const checked = newProjAssignedEmails.indexOf(lower) !== -1;
                     return (
                       <label
                         key={member.email}
