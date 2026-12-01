@@ -19,6 +19,8 @@ import {
   Settings,
   Check,
   Info,
+  RotateCcw,
+  AlertCircle,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -868,7 +870,7 @@ export default function ProjectHubModal({
   const [dailyNote, setDailyNote] = useState("");
   const [savingProgress, setSavingProgress] = useState(false);
 
-  // State Pengaturan Paket & Pemegang Proyek (Khusus Principal)
+  // State Pengaturan Paket, Pemegang Proyek & Hapus Proyek (Khusus Principal)
   const [selectedPkgId, setSelectedPkgId] = useState<PackageId>(
     (project.packageId as PackageId) || "arch_pro"
   );
@@ -876,6 +878,7 @@ export default function ProjectHubModal({
     Array.isArray(project.assignedEmails) ? project.assignedEmails : []
   );
   const [savingSettings, setSavingSettings] = useState(false);
+  const [deletingProject, setDeletingProject] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -1165,6 +1168,50 @@ export default function ProjectHubModal({
     }
   };
 
+  // RESET TIM LANGSUNG KE TIM STUDIO UTAMA (KOSONGKAN ANGGOTA)
+  const handleResetTeamToMain = async () => {
+    if (!isPrincipal) return;
+    try {
+      setSavingSettings(true);
+      setAssignedEmails([]);
+      await updateDoc(doc(db, "projects", project.id), {
+        assignedEmails: [],
+        team: "Tim Studio Utama",
+      });
+      onRefreshProjects();
+      alert(
+        `Tim proyek "${project.name}" dikosongkan dan dikembalikan ke "Tim Studio Utama".`
+      );
+    } catch (err) {
+      console.error("Gagal reset tim proyek:", err);
+      alert("Gagal mengosongkan tim proyek.");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  // HAPUS PROYEK PERMANEN (KHUSUS PRINCIPAL)
+  const handleDeleteProject = async () => {
+    if (!isPrincipal) return;
+    const ok = window.confirm(
+      `Yakin ingin menghapus proyek "${project.name}" secara permanen dari Ruang Proyek / Papan Kanban?\n\nTindakan ini tidak dapat dibatalkan.`
+    );
+    if (!ok) return;
+
+    try {
+      setDeletingProject(true);
+      await deleteDoc(doc(db, "projects", project.id));
+      alert(`Proyek "${project.name}" berhasil dihapus.`);
+      onClose();
+      onRefreshProjects();
+    } catch (err) {
+      console.error("Gagal menghapus proyek:", err);
+      alert("Gagal menghapus proyek. Coba lagi.");
+    } finally {
+      setDeletingProject(false);
+    }
+  };
+
   const handleSaveProjectSettings = async () => {
     if (!isPrincipal) return;
     const pkgChanged = selectedPkgId !== project.packageId;
@@ -1184,10 +1231,11 @@ export default function ProjectHubModal({
       const selectedMembers = teamList.filter(
         (m) => assignedEmails.indexOf(m.email.toLowerCase()) !== -1
       );
+      // Jika tidak ada anggota dicentang, otomatis kembali menjadi "Tim Studio Utama"
       const teamText =
         selectedMembers.length > 0
           ? selectedMembers.map((m) => m.name).join(", ")
-          : project.team || "Tim Studio Utama";
+          : "Tim Studio Utama";
 
       const updatePayload: any = {
         assignedEmails,
@@ -1303,7 +1351,7 @@ export default function ProjectHubModal({
               <p className="text-xs text-neutral-500 mt-0.5">
                 Pemegang Proyek:{" "}
                 <span className="text-neutral-800 font-medium">
-                  {project.team || "Belum ditetapkan"}
+                  {project.team || "Tim Studio Utama"}
                 </span>
               </p>
             </div>
@@ -1827,7 +1875,6 @@ export default function ProjectHubModal({
         {/* ================================================================ */}
         {innerTab === "progress" && (
           <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 bg-neutral-50">
-            {/* PILIHAN FASE ALUR KERJA (KANBAN) */}
             <div className="bg-white border border-neutral-200 p-4 space-y-3">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                 <div>
@@ -1856,7 +1903,6 @@ export default function ProjectHubModal({
                 )}
               </div>
 
-              {/* Panduan Deliverables Fase Aktif */}
               <div className="bg-neutral-50 border border-neutral-200 p-3 space-y-1">
                 <p className="text-[10px] uppercase tracking-wider font-semibold text-neutral-500 flex items-center gap-1">
                   <Info size={12} /> Lingkup Kerja Fase {draftPhaseDef.step}
@@ -1869,7 +1915,6 @@ export default function ProjectHubModal({
               </div>
             </div>
 
-            {/* RINGKASAN CHECKLIST PAKET */}
             <div className="bg-white border border-neutral-200 p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
               <div>
                 <p className="text-[10px] uppercase tracking-wider text-neutral-400">
@@ -2019,7 +2064,7 @@ export default function ProjectHubModal({
         )}
 
         {/* ================================================================ */}
-        {/* TAB 3: PENGATURAN PAKET & PEMEGANG PROYEK (KHUSUS PRINCIPAL)     */}
+        {/* TAB 3: PENGATURAN PAKET, TIM & HAPUS PROYEK (KHUSUS PRINCIPAL)   */}
         {/* ================================================================ */}
         {innerTab === "settings" && isPrincipal && (
           <div className="flex-1 overflow-y-auto p-5 space-y-6 bg-neutral-50">
@@ -2074,14 +2119,40 @@ export default function ProjectHubModal({
             </div>
 
             <div className="bg-white border border-neutral-200 p-5 space-y-3">
-              <h4 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
-                <Users size={16} /> Tetapkan Anggota Pemegang Proyek
-              </h4>
-              <p className="text-xs text-neutral-500">
-                Anggota yang dicentang dapat mengisi progres harian, memindah
-                tahap, dan ngobrol di chat proyek ini. Anggota lain tetap dapat
-                memantau (Mode Pantau).
-              </p>
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
+                    <Users size={16} /> Tetapkan Anggota Pemegang Proyek
+                  </h4>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    Kosongkan semua centang (atau klik tombol reset) jika proyek
+                    ingin dikembalikan ke <strong>Tim Studio Utama</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={handleResetTeamToMain}
+                  className="px-3 py-1.5 text-[11px] uppercase tracking-wider border border-neutral-900 bg-white hover:bg-neutral-900 hover:text-white text-neutral-900 font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors disabled:opacity-50"
+                >
+                  <RotateCcw size={12} /> Reset ke Tim Studio Utama
+                </button>
+              </div>
+
+              <div className="text-xs bg-neutral-50 border border-neutral-200 px-3 py-2 text-neutral-700">
+                Status tim yang akan disimpan:{" "}
+                <strong className="text-neutral-900">
+                  {assignedEmails.length > 0
+                    ? teamList
+                        .filter(
+                          (m) =>
+                            assignedEmails.indexOf(m.email.toLowerCase()) !== -1
+                        )
+                        .map((m) => m.name)
+                        .join(", ") || "Tim Studio Utama"
+                    : "Tim Studio Utama"}
+                </strong>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 {teamList.map((member) => {
@@ -2128,6 +2199,28 @@ export default function ProjectHubModal({
                 className="bg-neutral-900 hover:bg-neutral-800 text-white px-6 py-2.5 text-xs uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
               >
                 {savingSettings ? "Menyimpan..." : "Simpan Paket, Fase & Tim"}
+              </button>
+            </div>
+
+            {/* ZONA HAPUS PROYEK (KHUSUS PRINCIPAL) */}
+            <div className="bg-rose-50/60 border border-rose-200 p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div className="space-y-1">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800 flex items-center gap-1.5">
+                  <AlertCircle size={15} /> Hapus Proyek (Pending / Batal)
+                </h4>
+                <p className="text-xs text-rose-700">
+                  Menghapus <strong>{project.name}</strong> akan menghilangkan
+                  kartu proyek ini dari Papan Kanban dan daftar proyek aktif.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deletingProject}
+                onClick={handleDeleteProject}
+                className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 text-xs uppercase tracking-wider font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                {deletingProject ? "Menghapus..." : "Hapus Proyek Ini"}
               </button>
             </div>
           </div>
