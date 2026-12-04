@@ -39,6 +39,8 @@ import {
   ChevronUp,
   ChevronDown,
   Hash,
+  Map as MapIcon,
+  Hexagon,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -61,6 +63,7 @@ import {
   ArchSymbolGraphic,
   SymbolPickerModal,
 } from "./WhiteboardSymbols";
+import SiteMapModal from "./SiteMapModal";
 
 interface ProjectWhiteboardProps {
   project: any;
@@ -100,7 +103,15 @@ interface BoardItem {
   id: string;
   projectId: string;
   boardId?: BoardTabId;
-  type: "sticky" | "image" | "text" | "frame" | "stroke" | "symbol" | "hatch";
+  type:
+    | "sticky"
+    | "image"
+    | "text"
+    | "frame"
+    | "stroke"
+    | "symbol"
+    | "hatch"
+    | "polygon";
   symbolId?: ArchSymbolId;
   hatchPattern?: HatchPatternId;
   x: number;
@@ -352,6 +363,104 @@ function getHatchCss(
     backgroundColor: tint,
     backgroundImage: `repeating-linear-gradient(45deg, ${line} 0px, ${line} 1.5px, transparent 1.5px, transparent 10px)`,
   };
+}
+
+function getPolygonPoints(item: BoardItem): Point[] {
+  if (Array.isArray(item.points) && item.points.length >= 3) {
+    return item.points;
+  }
+  const w = item.width || 240;
+  const h = item.height || 170;
+  return [
+    { x: 0, y: 0 },
+    { x: w, y: 0 },
+    { x: w, y: h },
+    { x: 0, y: h },
+  ];
+}
+
+function getPolygonCentroid(pts: Point[]): Point {
+  if (!pts || pts.length === 0) return { x: 0, y: 0 };
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < pts.length; i++) {
+    sx += pts[i].x;
+    sy += pts[i].y;
+  }
+  return { x: sx / pts.length, y: sy / pts.length };
+}
+
+function normalizePolygonBox(
+  origX: number,
+  origY: number,
+  pts: Point[]
+): { x: number; y: number; width: number; height: number; points: Point[] } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].x < minX) minX = pts[i].x;
+    if (pts[i].y < minY) minY = pts[i].y;
+    if (pts[i].x > maxX) maxX = pts[i].x;
+    if (pts[i].y > maxY) maxY = pts[i].y;
+  }
+  const width = Math.max(24, Math.round(maxX - minX));
+  const height = Math.max(24, Math.round(maxY - minY));
+  const normalized = pts.map((p) => ({
+    x: Math.round(p.x - minX),
+    y: Math.round(p.y - minY),
+  }));
+  return {
+    x: Math.round(origX + minX),
+    y: Math.round(origY + minY),
+    width,
+    height,
+    points: normalized,
+  };
+}
+
+function renderPolygonSvgForPdf(
+  item: BoardItem,
+  patId: string
+): string {
+  const pts = getPolygonPoints(item);
+  const w = Math.max(24, item.width || 240);
+  const h = Math.max(24, item.height || 170);
+  const col = escapeHtml(item.color || "#dc2626");
+  const sw = item.strokeWidth || 2.5;
+  const pattern = item.hatchPattern || "diagonal";
+  const pointsAttr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const center = getPolygonCentroid(pts);
+
+  let defsHtml = "";
+  let fillAttr = `fill="${col}" fill-opacity="0.22"`;
+
+  if (pattern === "diagonal") {
+    defsHtml = `<defs><pattern id="${patId}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="${col}" stroke-opacity="0.55" stroke-width="2" /></pattern></defs>`;
+    fillAttr = `fill="url(#${patId})"`;
+  } else if (pattern === "cross") {
+    defsHtml = `<defs><pattern id="${patId}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="${col}" stroke-opacity="0.55" stroke-width="1.8" /><line x1="0" y1="0" x2="10" y2="0" stroke="${col}" stroke-opacity="0.55" stroke-width="1.8" /></pattern></defs>`;
+    fillAttr = `fill="url(#${patId})"`;
+  } else if (pattern === "dots") {
+    defsHtml = `<defs><pattern id="${patId}" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.6" fill="${col}" fill-opacity="0.65" /></pattern></defs>`;
+    fillAttr = `fill="url(#${patId})"`;
+  }
+
+  const tintPoly =
+    pattern !== "solid"
+      ? `<polygon points="${pointsAttr}" fill="${col}" fill-opacity="0.1" />`
+      : "";
+
+  const labelHtml = item.content
+    ? `<text x="${center.x.toFixed(1)}" y="${center.y.toFixed(
+        1
+      )}" text-anchor="middle" dominant-baseline="middle" font-size="11" font-weight="700" letter-spacing="1" font-family="Arial,Helvetica,sans-serif" fill="${col}" stroke="#ffffff" stroke-width="3" paint-order="stroke">${escapeHtml(
+        item.content
+      )}</text>`
+    : "";
+
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%" style="overflow:visible;" xmlns="http://www.w3.org/2000/svg">${defsHtml}${tintPoly}<polygon points="${pointsAttr}" ${fillAttr} stroke="${col}" stroke-width="${sw}" stroke-linejoin="round" />${labelHtml}</svg>`;
 }
 
 function isLightHexColor(hex: string): boolean {
@@ -661,6 +770,7 @@ export default function ProjectWhiteboard({
   const [showCoverModal, setShowCoverModal] = useState<boolean>(false);
 
   const [showSymbolModal, setShowSymbolModal] = useState<boolean>(false);
+  const [showSiteMapModal, setShowSiteMapModal] = useState<boolean>(false);
   const [cropTargetItem, setCropTargetItem] = useState<BoardItem | null>(null);
   const [isDraggingExternal, setIsDraggingExternal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -697,6 +807,16 @@ export default function ProjectWhiteboard({
     startClientY: number;
     origW: number;
     origH: number;
+  } | null>(null);
+
+  const [vertexDragState, setVertexDragState] = useState<{
+    id: string;
+    vertexIdx: number;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    origPoints: Point[];
   } | null>(null);
 
   const [localOverrides, setLocalOverrides] = useState<{
@@ -1329,6 +1449,62 @@ export default function ProjectWhiteboard({
     }
   };
 
+  // Tambah & Hapus Titik Sudut Poligon Site
+  const handleAddPolygonVertexAtEdge = async (
+    item: BoardItem,
+    edgeIdx: number
+  ) => {
+    if (item.locked) return;
+    const pts = getPolygonPoints(item);
+    const a = pts[edgeIdx];
+    const b = pts[(edgeIdx + 1) % pts.length];
+    const mid: Point = {
+      x: Math.round((a.x + b.x) / 2),
+      y: Math.round((a.y + b.y) / 2),
+    };
+    const nextPts = [
+      ...pts.slice(0, edgeIdx + 1),
+      mid,
+      ...pts.slice(edgeIdx + 1),
+    ];
+    await handleUpdateItemField(item.id, { points: nextPts });
+    showToast(`Titik sudut ditambahkan (total ${nextPts.length} titik).`);
+  };
+
+  const handleRemovePolygonVertex = async (
+    item: BoardItem,
+    vertexIdx: number
+  ) => {
+    if (item.locked) return;
+    const pts = getPolygonPoints(item);
+    if (pts.length <= 3) {
+      showToast("Poligon minimal memiliki 3 titik sudut.");
+      return;
+    }
+    const nextPts = pts.filter((_, i) => i !== vertexIdx);
+    const norm = normalizePolygonBox(item.x, item.y, nextPts);
+    await handleUpdateItemField(item.id, norm);
+    showToast(`Titik sudut dihapus (sisa ${norm.points.length} titik).`);
+  };
+
+  const handleScalePolygonDimension = async (
+    item: BoardItem,
+    nextW: number,
+    nextH: number
+  ) => {
+    const oldW = Math.max(24, item.width || 240);
+    const oldH = Math.max(24, item.height || 170);
+    const pts = getPolygonPoints(item).map((p) => ({
+      x: Math.round((p.x * nextW) / oldW),
+      y: Math.round((p.y * nextH) / oldH),
+    }));
+    await handleUpdateItemField(item.id, {
+      width: nextW,
+      height: nextH,
+      points: pts,
+    });
+  };
+
   // Keyboard Shortcuts Pro
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1338,7 +1514,13 @@ export default function ProjectWhiteboard({
         (activeEl.tagName === "INPUT" ||
           activeEl.tagName === "TEXTAREA" ||
           (activeEl as HTMLElement).isContentEditable);
-      if (isTyping || cropTargetItem || showCoverModal || showSymbolModal)
+      if (
+        isTyping ||
+        cropTargetItem ||
+        showCoverModal ||
+        showSymbolModal ||
+        showSiteMapModal
+      )
         return;
 
       if (e.key === "Escape") {
@@ -1388,7 +1570,13 @@ export default function ProjectWhiteboard({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedItem, cropTargetItem, showCoverModal, showSymbolModal]);
+  }, [
+    selectedItem,
+    cropTargetItem,
+    showCoverModal,
+    showSymbolModal,
+    showSiteMapModal,
+  ]);
 
   // Copy-Paste foto langsung (Ctrl+V)
   useEffect(() => {
@@ -1400,7 +1588,13 @@ export default function ProjectWhiteboard({
         (activeEl.tagName === "INPUT" ||
           activeEl.tagName === "TEXTAREA" ||
           (activeEl as HTMLElement).isContentEditable);
-      if (isTyping || cropTargetItem || showCoverModal || showSymbolModal)
+      if (
+        isTyping ||
+        cropTargetItem ||
+        showCoverModal ||
+        showSymbolModal ||
+        showSiteMapModal
+      )
         return;
 
       const clip = e.clipboardData;
@@ -1467,6 +1661,7 @@ export default function ProjectWhiteboard({
     cropTargetItem,
     showCoverModal,
     showSymbolModal,
+    showSiteMapModal,
   ]);
 
   const handleExternalDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -1600,7 +1795,7 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Export Cover + Multi-Lembar Kerja ke PDF (termasuk Zona Arsir / Hatch + Simbol)
+  // Export Cover + Multi-Lembar Kerja ke PDF (termasuk Peta, Poligon Bebas, Zona Arsir & Simbol)
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
     const cardsList = items
@@ -1610,7 +1805,8 @@ export default function ProjectWhiteboard({
           i.type === "image" ||
           i.type === "text" ||
           i.type === "symbol" ||
-          i.type === "hatch"
+          i.type === "hatch" ||
+          i.type === "polygon"
       )
       .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
     const strokesList = items.filter((i) => i.type === "stroke");
@@ -1646,7 +1842,7 @@ export default function ProjectWhiteboard({
       )
       .join("");
 
-    const buildOverlaysForOrigin = (pageLeft: number) => {
+    const buildOverlaysForOrigin = (pageLeft: number, pageKey: string) => {
       const pageRight = pageLeft + paperW;
       const pageFramesHtml = framesList
         .filter((f) => {
@@ -1685,6 +1881,20 @@ export default function ProjectWhiteboard({
           const sx = c.flipX ? -1 : 1;
           const sy = c.flipY ? -1 : 1;
           const tf = `rotate(${rot}deg) scale(${sx}, ${sy})`;
+
+          if (c.type === "polygon") {
+            const w = c.width || 240;
+            const h = c.height || 170;
+            const svgStr = renderPolygonSvgForPdf(
+              c,
+              `pdfpat_${pageKey}_${idx}`
+            );
+            return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
+              c.y
+            )};width:${pctW(w)};height:${pctH(
+              h
+            )};opacity:${op};transform:${tf};z-index:${zIdx};overflow:visible;">${svgStr}</div>`;
+          }
 
           if (c.type === "hatch") {
             const w = c.width || 240;
@@ -1863,7 +2073,7 @@ export default function ProjectWhiteboard({
       )}mm;object-fit:contain;background:transparent;border:none;display:block;" />
             </div>
           </div>
-          ${buildOverlaysForOrigin(-pageStride)}
+          ${buildOverlaysForOrigin(-pageStride, "cover")}
         </div>
       `);
     }
@@ -1907,7 +2117,8 @@ export default function ProjectWhiteboard({
           : "page-break-after:auto;break-after:auto;";
       sheetsHtml.push(
         `<div class="sheet" style="${pageBreakStyle}">${buildOverlaysForOrigin(
-          pageLeft
+          pageLeft,
+          `p${p}`
         )}${footerHtml}</div>`
       );
     }
@@ -2028,6 +2239,75 @@ export default function ProjectWhiteboard({
       );
     } catch (err) {
       console.error("Gagal menambah zona arsir:", err);
+    }
+  };
+
+  const handleInsertSiteMap = async (dataUrl: string, title: string) => {
+    const pos = getViewportCenterWorld();
+    const docRef = await addDoc(collection(db, "project_whiteboards"), {
+      projectId: project.id,
+      boardId: activeBoardId,
+      type: "image",
+      x: snapVal(pos.x - 160),
+      y: snapVal(pos.y - 100),
+      width: 672,
+      height: 448,
+      rotation: 0,
+      opacity: 1,
+      zIndex: 2,
+      content: dataUrl,
+      title,
+      crop: null,
+      locked: true,
+      authorName: senderName,
+      authorEmail: (currentUser?.email || "").toLowerCase(),
+      createdAtMs: Date.now(),
+      createdAt: serverTimestamp(),
+    });
+    setTool("select");
+    setSelectedId(docRef.id);
+    showToast("Citra peta ditempel & terkunci (Lock) di layer paling bawah!");
+  };
+
+  const handleAddSitePolygon = async () => {
+    const pos = getViewportCenterWorld();
+    const defaultPts: Point[] = [
+      { x: 36, y: 0 },
+      { x: 240, y: 24 },
+      { x: 216, y: 170 },
+      { x: 0, y: 146 },
+    ];
+    try {
+      const docRef = await addDoc(collection(db, "project_whiteboards"), {
+        projectId: project.id,
+        boardId: activeBoardId,
+        type: "polygon",
+        hatchPattern: "diagonal",
+        x: snapVal(pos.x),
+        y: snapVal(pos.y),
+        width: 240,
+        height: 170,
+        points: defaultPts,
+        rotation: 0,
+        opacity: 0.9,
+        strokeWidth: 2.5,
+        zIndex: getNextTopZIndex(),
+        color: "#dc2626",
+        content: "BATAS SITE",
+        locked: false,
+        authorName: senderName,
+        authorEmail: (currentUser?.email || "").toLowerCase(),
+        createdAtMs: Date.now(),
+        createdAt: serverTimestamp(),
+      });
+      setTool("select");
+      setSelectedId(docRef.id);
+      setShowInspector(true);
+      showToast(
+        "Poligon Site ditempel — tarik bulatan putih untuk ubah bentuk tapak, klik (+) untuk tambah sudut!"
+      );
+    } catch (err) {
+      console.error("Gagal menambah poligon site:", err);
     }
   };
 
@@ -2210,6 +2490,23 @@ export default function ProjectWhiteboard({
       }
       return;
     }
+    if (vertexDragState) {
+      const dx = (e.clientX - vertexDragState.startClientX) / zoom;
+      const dy = (e.clientY - vertexDragState.startClientY) / zoom;
+      const nextPts = vertexDragState.origPoints.map((p, i) =>
+        i === vertexDragState.vertexIdx
+          ? { x: Math.round(p.x + dx), y: Math.round(p.y + dy) }
+          : p
+      );
+      setLocalOverrides((prev) => ({
+        ...prev,
+        [vertexDragState.id]: {
+          ...prev[vertexDragState.id],
+          points: nextPts,
+        },
+      }));
+      return;
+    }
     if (dragState) {
       const dx = (e.clientX - dragState.startClientX) / zoom;
       const dy = (e.clientY - dragState.startClientY) / zoom;
@@ -2294,6 +2591,20 @@ export default function ProjectWhiteboard({
         }
       }
     }
+    if (vertexDragState) {
+      const { id, origX, origY } = vertexDragState;
+      const ov = localOverrides[id];
+      setVertexDragState(null);
+      if (ov && Array.isArray(ov.points) && ov.points.length >= 3) {
+        const norm = normalizePolygonBox(origX, origY, ov.points);
+        await handleUpdateItemField(id, norm);
+      }
+      setLocalOverrides((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
     if (dragState) {
       const id = dragState.id;
       const ov = localOverrides[id];
@@ -2339,7 +2650,8 @@ export default function ProjectWhiteboard({
         i.type === "image" ||
         i.type === "text" ||
         i.type === "symbol" ||
-        i.type === "hatch"
+        i.type === "hatch" ||
+        i.type === "polygon"
     )
     .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
   const strokes = items.filter((i) => i.type === "stroke");
@@ -2659,9 +2971,9 @@ export default function ProjectWhiteboard({
         </div>
 
         <span className="text-[11px] text-neutral-500 hidden lg:inline">
-          Pintasan: <strong>Panah</strong> geser presisi •{" "}
-          <strong>Ctrl+D</strong> duplikat • <strong>Del</strong> hapus •{" "}
-          <strong>Ikon #</strong> tambah Zona Arsir (Hatch)
+          <strong>Ikon Peta</strong> ambil Google Maps •{" "}
+          <strong>Ikon Poligon</strong> bentuk site bebas (tarik titik sudut /
+          klik <strong>+</strong>)
         </span>
       </div>
 
@@ -2714,8 +3026,41 @@ export default function ProjectWhiteboard({
             <div className="h-px bg-neutral-200 my-1" />
             <button
               type="button"
+              onClick={() => setShowSiteMapModal(true)}
+              title="Ambil Citra Google Maps / Satelit HD"
+              className="p-2.5 text-sky-700 bg-sky-50 hover:bg-sky-100 cursor-pointer flex items-center justify-center"
+            >
+              <MapIcon size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddSitePolygon()}
+              title="Gambar Poligon Batas Site Bebas (Bentuk Lahan Unik)"
+              className="p-2.5 text-rose-700 bg-rose-50 hover:bg-rose-100 cursor-pointer flex items-center justify-center"
+            >
+              <Hexagon size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddHatchZone()}
+              title="Tambah Zona Arsir Kotak / Hatch Pattern"
+              className="p-2.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
+            >
+              <Hash size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSymbolModal(true)}
+              title="Scrapbook Simbol Analisa Site & Gambar Kerja"
+              className="p-2.5 text-blue-700 bg-blue-50 hover:bg-blue-100 cursor-pointer flex items-center justify-center"
+            >
+              <Compass size={17} />
+            </button>
+            <div className="h-px bg-neutral-200 my-1" />
+            <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Upload Foto / Screenshot Peta HD dari PC"
+              title="Upload Foto / Denah HD dari PC"
               className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
             >
               <Upload size={17} />
@@ -2727,22 +3072,6 @@ export default function ProjectWhiteboard({
               className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
             >
               <ImageIcon size={17} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSymbolModal(true)}
-              title="Scrapbook Simbol Analisa Site & Gambar Kerja"
-              className="p-2.5 text-blue-700 bg-blue-50 hover:bg-blue-100 cursor-pointer flex items-center justify-center"
-            >
-              <Compass size={17} />
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleAddHatchZone()}
-              title="Tambah Zona Arsir / Hatch Pattern (Analisa Site)"
-              className="p-2.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
-            >
-              <Hash size={17} />
             </button>
             <button
               type="button"
@@ -3311,7 +3640,7 @@ export default function ProjectWhiteboard({
                 );
               })}
 
-              {/* LAYER 2: ZONA ARSIR (HATCH), SIMBOL, FOTO, STICKY, TEKS */}
+              {/* LAYER 2: POLIGON SITE BEBAS, ZONA ARSIR, SIMBOL, FOTO, STICKY, TEKS */}
               {cards.map((raw, idx) => {
                 const item = getMergedItem(raw);
                 const isSelected = selectedId === item.id;
@@ -3322,7 +3651,250 @@ export default function ProjectWhiteboard({
                 const sx = item.flipX ? -1 : 1;
                 const sy = item.flipY ? -1 : 1;
 
-                // ZONA ARSIR / HATCH PATTERN (ANALISA SITE)
+                // POLIGON SITE BEBAS (BENTUK LAHAN UNIK + EDIT TITIK SUDUT)
+                if (item.type === "polygon") {
+                  const pts = getPolygonPoints(item);
+                  const pw = Math.max(24, item.width || 240);
+                  const ph = Math.max(24, item.height || 170);
+                  const col = item.color || "#dc2626";
+                  const sw = item.strokeWidth || 2.5;
+                  const pat = item.hatchPattern || "diagonal";
+                  const patId = `poly-pat-${item.id}`;
+                  const pointsStr = pts
+                    .map((p) => `${p.x},${p.y}`)
+                    .join(" ");
+                  const center = getPolygonCentroid(pts);
+
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: pw,
+                        height: ph,
+                        opacity: op,
+                        transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        pointerEvents: "none",
+                      }}
+                      className="absolute overflow-visible"
+                    >
+                      <svg
+                        width={pw}
+                        height={ph}
+                        style={{ overflow: "visible" }}
+                      >
+                        <defs>
+                          {pat === "diagonal" && (
+                            <pattern
+                              id={patId}
+                              width="10"
+                              height="10"
+                              patternUnits="userSpaceOnUse"
+                              patternTransform="rotate(45)"
+                            >
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="10"
+                                stroke={col}
+                                strokeOpacity="0.55"
+                                strokeWidth="2"
+                              />
+                            </pattern>
+                          )}
+                          {pat === "cross" && (
+                            <pattern
+                              id={patId}
+                              width="10"
+                              height="10"
+                              patternUnits="userSpaceOnUse"
+                              patternTransform="rotate(45)"
+                            >
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="10"
+                                stroke={col}
+                                strokeOpacity="0.55"
+                                strokeWidth="1.8"
+                              />
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2="10"
+                                y2="0"
+                                stroke={col}
+                                strokeOpacity="0.55"
+                                strokeWidth="1.8"
+                              />
+                            </pattern>
+                          )}
+                          {pat === "dots" && (
+                            <pattern
+                              id={patId}
+                              width="10"
+                              height="10"
+                              patternUnits="userSpaceOnUse"
+                            >
+                              <circle
+                                cx="5"
+                                cy="5"
+                                r="1.6"
+                                fill={col}
+                                fillOpacity="0.65"
+                              />
+                            </pattern>
+                          )}
+                        </defs>
+
+                        {pat !== "solid" && (
+                          <polygon
+                            points={pointsStr}
+                            fill={col}
+                            fillOpacity="0.1"
+                            style={{ pointerEvents: "none" }}
+                          />
+                        )}
+
+                        <polygon
+                          points={pointsStr}
+                          fill={pat === "solid" ? col : `url(#${patId})`}
+                          fillOpacity={pat === "solid" ? 0.22 : 1}
+                          stroke={col}
+                          strokeWidth={sw}
+                          strokeLinejoin="round"
+                          style={{
+                            pointerEvents: isDrawingOrPanningMode
+                              ? "none"
+                              : "auto",
+                            cursor: isLocked ? "default" : "move",
+                          }}
+                          onPointerDown={(e) => {
+                            if (isDrawingOrPanningMode) return;
+                            e.stopPropagation();
+                            setSelectedId(item.id);
+                            if (isLocked) return;
+                            setDragState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origX: item.x,
+                              origY: item.y,
+                              width: pw,
+                              height: ph,
+                            });
+                          }}
+                        />
+
+                        {item.content && (
+                          <text
+                            x={center.x}
+                            y={center.y}
+                            textAnchor="middle"
+                            dominantBaseline="middle"
+                            fontSize="11"
+                            fontWeight="700"
+                            letterSpacing="1"
+                            fill={col}
+                            stroke="#ffffff"
+                            strokeWidth="3"
+                            paintOrder="stroke"
+                            style={{ pointerEvents: "none" }}
+                          >
+                            {item.content}
+                          </text>
+                        )}
+
+                        {/* Tombol (+) di tengah tiap garis sisi untuk tambah titik baru */}
+                        {isSelected &&
+                          !isLocked &&
+                          pts.map((p, edgeIdx) => {
+                            const nextP = pts[(edgeIdx + 1) % pts.length];
+                            const mx = (p.x + nextP.x) / 2;
+                            const my = (p.y + nextP.y) / 2;
+                            return (
+                              <g
+                                key={`mid-${edgeIdx}`}
+                                style={{
+                                  pointerEvents: "auto",
+                                  cursor: "pointer",
+                                }}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  void handleAddPolygonVertexAtEdge(
+                                    item,
+                                    edgeIdx
+                                  );
+                                }}
+                              >
+                                <circle
+                                  cx={mx}
+                                  cy={my}
+                                  r={7 / Math.max(0.45, zoom)}
+                                  fill="#171717"
+                                  fillOpacity="0.85"
+                                  stroke="#ffffff"
+                                  strokeWidth={1.5 / Math.max(0.45, zoom)}
+                                />
+                                <text
+                                  x={mx}
+                                  y={my + 1 / Math.max(0.45, zoom)}
+                                  textAnchor="middle"
+                                  dominantBaseline="middle"
+                                  fontSize={10 / Math.max(0.45, zoom)}
+                                  fontWeight="700"
+                                  fill="#ffffff"
+                                >
+                                  +
+                                </text>
+                              </g>
+                            );
+                          })}
+
+                        {/* Bulatan putih di tiap titik sudut (tarik untuk ubah bentuk, klik 2x untuk hapus) */}
+                        {isSelected &&
+                          !isLocked &&
+                          pts.map((p, vIdx) => (
+                            <circle
+                              key={`v-${vIdx}`}
+                              cx={p.x}
+                              cy={p.y}
+                              r={7 / Math.max(0.45, zoom)}
+                              fill="#ffffff"
+                              stroke="#171717"
+                              strokeWidth={2 / Math.max(0.45, zoom)}
+                              style={{
+                                pointerEvents: "auto",
+                                cursor: "grab",
+                              }}
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                setVertexDragState({
+                                  id: item.id,
+                                  vertexIdx: vIdx,
+                                  startClientX: e.clientX,
+                                  startClientY: e.clientY,
+                                  origX: item.x,
+                                  origY: item.y,
+                                  origPoints: pts.map((pt) => ({ ...pt })),
+                                });
+                              }}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                void handleRemovePolygonVertex(item, vIdx);
+                              }}
+                            />
+                          ))}
+                      </svg>
+                    </div>
+                  );
+                }
+
+                // ZONA ARSIR KOTAK / HATCH PATTERN
                 if (item.type === "hatch") {
                   const hw = item.width || 240;
                   const hh = item.height || 168;
@@ -3566,7 +4138,7 @@ export default function ProjectWhiteboard({
                   );
                 }
 
-                // FOTO POLOS TANPA FRAME
+                // FOTO / PETA POLOS TANPA FRAME
                 if (item.type === "image") {
                   const cardW = item.width || 360;
                   const cardH = item.height || 240;
@@ -3819,17 +4391,28 @@ export default function ProjectWhiteboard({
             </div>
 
             {!selectedItem ? (
-              <div className="p-5 text-xs text-neutral-500 space-y-3">
+              <div className="p-5 text-xs text-neutral-500 space-y-2.5">
                 <p className="font-medium text-neutral-800">
                   Belum ada objek dipilih.
                 </p>
                 <p className="leading-relaxed">
-                  Klik salah satu <strong>Simbol</strong>,{" "}
-                  <strong>Zona Arsir</strong>, <strong>Foto</strong>, atau{" "}
-                  <strong>Teks</strong> di kanvas untuk mengedit tulisan, warna,
-                  pola arsir, ketebalan garis, rotasi, layer, atau perataan
-                  presisi.
+                  Mulai analisa tapak dengan mengambil citra peta, lalu bentuk
+                  batas site unik dengan Poligon &amp; tempel simbol analisa.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setShowSiteMapModal(true)}
+                  className="w-full py-2 px-3 bg-sky-700 hover:bg-sky-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MapIcon size={14} /> Ambil Peta Google Maps
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleAddSitePolygon()}
+                  className="w-full py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Hexagon size={14} /> Gambar Poligon Site Bebas
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowSymbolModal(true)}
@@ -3842,7 +4425,7 @@ export default function ProjectWhiteboard({
                   onClick={() => void handleAddHatchZone()}
                   className="w-full py-2 px-3 border border-emerald-700 bg-emerald-50 hover:bg-emerald-700 hover:text-white text-emerald-900 text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Hash size={14} /> Tambah Zona Arsir (Hatch)
+                  <Hash size={14} /> Tambah Zona Arsir Kotak
                 </button>
               </div>
             ) : (
@@ -3853,6 +4436,10 @@ export default function ProjectWhiteboard({
                     <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500">
                       {selectedItem.type === "symbol"
                         ? getSymbolDef(selectedItem.symbolId).label
+                        : selectedItem.type === "polygon"
+                        ? `Poligon Site (${
+                            getPolygonPoints(selectedItem).length
+                          } Titik)`
                         : selectedItem.type === "hatch"
                         ? "Zona Arsir (Hatch)"
                         : selectedItem.type === "image"
@@ -3923,12 +4510,23 @@ export default function ProjectWhiteboard({
                   )}
                 </div>
 
-                {/* PENGATURAN KHUSUS ZONA ARSIR (HATCH) */}
-                {selectedItem.type === "hatch" && (
+                {/* PENGATURAN KHUSUS POLIGON SITE & ZONA ARSIR */}
+                {(selectedItem.type === "hatch" ||
+                  selectedItem.type === "polygon") && (
                   <div className="space-y-2.5 pb-3 border-b border-neutral-200">
                     <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
                       Label &amp; Pola Arsir (Hatch)
                     </span>
+                    {selectedItem.type === "polygon" && (
+                      <p className="text-[10px] text-neutral-500 bg-neutral-50 border border-neutral-200 p-2 leading-relaxed">
+                        • Tarik <strong>bulatan putih</strong> untuk ubah sudut
+                        site
+                        <br />• Klik tombol <strong>+</strong> di tengah garis
+                        untuk tambah sudut
+                        <br />• Klik <strong>2x</strong> bulatan putih untuk
+                        hapus sudut
+                      </p>
+                    )}
                     <div>
                       <label className="block text-[10px] text-neutral-500 mb-0.5">
                         Label Zona (Kosongkan jika polos)
@@ -3941,7 +4539,7 @@ export default function ProjectWhiteboard({
                             content: e.target.value,
                           })
                         }
-                        placeholder="ZONA TAPAK / RTH / PARKIR"
+                        placeholder="BATAS SITE / RTH / PARKIR"
                         className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900 select-text"
                       />
                     </div>
@@ -4037,10 +4635,11 @@ export default function ProjectWhiteboard({
                     );
                   })()}
 
-                {/* WARNA & KETEBALAN GARIS (SIMBOL, HATCH & TEKS) */}
+                {/* WARNA & KETEBALAN GARIS (SIMBOL, POLIGON, HATCH & TEKS) */}
                 {(selectedItem.type === "symbol" ||
                   selectedItem.type === "text" ||
-                  selectedItem.type === "hatch") && (
+                  selectedItem.type === "hatch" ||
+                  selectedItem.type === "polygon") && (
                   <div className="space-y-2.5 pb-3 border-b border-neutral-200">
                     <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
                       Warna &amp; Gaya
@@ -4080,7 +4679,8 @@ export default function ProjectWhiteboard({
                     </div>
 
                     {(selectedItem.type === "symbol" ||
-                      selectedItem.type === "hatch") && (
+                      selectedItem.type === "hatch" ||
+                      selectedItem.type === "polygon") && (
                       <div>
                         <div className="flex justify-between text-[10px] text-neutral-500 mb-0.5">
                           <span>Ketebalan Garis</span>
@@ -4089,7 +4689,7 @@ export default function ProjectWhiteboard({
                         <input
                           type="range"
                           min="1"
-                          max="5"
+                          max="6"
                           step="0.5"
                           value={selectedItem.strokeWidth || 2}
                           onChange={(e) =>
@@ -4199,11 +4799,23 @@ export default function ProjectWhiteboard({
                         type="number"
                         disabled={!!selectedItem.locked}
                         value={Math.round(selectedItem.width || 0)}
-                        onChange={(e) =>
-                          void handleUpdateItemField(selectedItem.id, {
-                            width: Math.max(36, Number(e.target.value) || 36),
-                          })
-                        }
+                        onChange={(e) => {
+                          const nextW = Math.max(
+                            36,
+                            Number(e.target.value) || 36
+                          );
+                          if (selectedItem.type === "polygon") {
+                            void handleScalePolygonDimension(
+                              selectedItem,
+                              nextW,
+                              selectedItem.height || 170
+                            );
+                          } else {
+                            void handleUpdateItemField(selectedItem.id, {
+                              width: nextW,
+                            });
+                          }
+                        }}
                         className="w-full px-2 py-1 border border-neutral-300 text-xs disabled:bg-neutral-100"
                       />
                     </div>
@@ -4215,11 +4827,23 @@ export default function ProjectWhiteboard({
                         type="number"
                         disabled={!!selectedItem.locked}
                         value={Math.round(selectedItem.height || 0)}
-                        onChange={(e) =>
-                          void handleUpdateItemField(selectedItem.id, {
-                            height: Math.max(36, Number(e.target.value) || 36),
-                          })
-                        }
+                        onChange={(e) => {
+                          const nextH = Math.max(
+                            36,
+                            Number(e.target.value) || 36
+                          );
+                          if (selectedItem.type === "polygon") {
+                            void handleScalePolygonDimension(
+                              selectedItem,
+                              selectedItem.width || 240,
+                              nextH
+                            );
+                          } else {
+                            void handleUpdateItemField(selectedItem.id, {
+                              height: nextH,
+                            });
+                          }
+                        }}
                         className="w-full px-2 py-1 border border-neutral-300 text-xs disabled:bg-neutral-100"
                       />
                     </div>
@@ -4447,6 +5071,14 @@ export default function ProjectWhiteboard({
           </aside>
         )}
       </div>
+
+      {/* MODAL AMBIL CITRA GOOGLE MAPS / SATELIT */}
+      {showSiteMapModal && (
+        <SiteMapModal
+          onInsertMap={handleInsertSiteMap}
+          onClose={() => setShowSiteMapModal(false)}
+        />
+      )}
 
       {/* MODAL SCRAPBOOK SIMBOL ARSITEKTUR & ANALISA SITE */}
       {showSymbolModal && (
