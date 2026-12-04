@@ -445,8 +445,12 @@ export function renderSymbolSvgString(
         <text x="84" y="15" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="1.2" font-family="${font}" fill="${c}">${t1}</text>
         <path d="M 12 34 Q 36 22 60 34 T 108 34 T 150 34" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round"/>
         <polyline points="141,27 152,34 141,41" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M 22 54 Q 46 42 70 54 T 118 54 T 150 54" fill="none" stroke="${c}" stroke-width="${sw * 0.85}" stroke-dasharray="5,3" stroke-linecap="round"/>
-        <polyline points="142,48 152,54 142,60" fill="none" stroke="${c}" stroke-width="${sw * 0.85}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M 22 54 Q 46 42 70 54 T 118 54 T 150 54" fill="none" stroke="${c}" stroke-width="${
+        sw * 0.85
+      }" stroke-dasharray="5,3" stroke-linecap="round"/>
+        <polyline points="142,48 152,54 142,60" fill="none" stroke="${c}" stroke-width="${
+        sw * 0.85
+      }" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>`;
 
     case "noise_wave":
@@ -481,16 +485,26 @@ export function renderSymbolSvgString(
     case "tree_plan":
       return `<svg viewBox="0 0 80 80" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
         <circle cx="40" cy="40" r="32" fill="${c}" fill-opacity="0.14" stroke="${c}" stroke-width="${sw}"/>
-        <circle cx="40" cy="40" r="22" fill="none" stroke="${c}" stroke-width="${sw * 0.7}" stroke-dasharray="4,3"/>
+        <circle cx="40" cy="40" r="22" fill="none" stroke="${c}" stroke-width="${
+        sw * 0.7
+      }" stroke-dasharray="4,3"/>
         <circle cx="40" cy="40" r="4" fill="${c}"/>
-        <line x1="40" y1="40" x2="58" y2="24" stroke="${c}" stroke-width="${sw * 0.7}"/>
-        <line x1="40" y1="40" x2="22" y2="30" stroke="${c}" stroke-width="${sw * 0.7}"/>
-        <line x1="40" y1="40" x2="46" y2="62" stroke="${c}" stroke-width="${sw * 0.7}"/>
+        <line x1="40" y1="40" x2="58" y2="24" stroke="${c}" stroke-width="${
+        sw * 0.7
+      }"/>
+        <line x1="40" y1="40" x2="22" y2="30" stroke="${c}" stroke-width="${
+        sw * 0.7
+      }"/>
+        <line x1="40" y1="40" x2="46" y2="62" stroke="${c}" stroke-width="${
+        sw * 0.7
+      }"/>
       </svg>`;
 
     case "legend_box":
       return `<svg viewBox="0 0 216 112" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-        <rect x="2" y="2" width="212" height="108" fill="#ffffff" fill-opacity="0.92" stroke="${c}" stroke-width="${sw * 0.9}"/>
+        <rect x="2" y="2" width="212" height="108" fill="#ffffff" fill-opacity="0.92" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
         <text x="14" y="22" font-size="10" font-weight="700" letter-spacing="1.8" font-family="${font}" fill="${c}">LEGENDA</text>
         <line x1="14" y1="28" x2="202" y2="28" stroke="${c}" stroke-width="1" stroke-opacity="0.35"/>
         <rect x="14" y="38" width="16" height="12" fill="#dc2626" fill-opacity="0.25" stroke="#dc2626" stroke-width="1.5"/>
@@ -521,10 +535,18 @@ export function renderSymbolSvgString(
     case "north_arrow":
       return `<svg viewBox="0 0 72 88" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
         <text x="36" y="15" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="1.4" font-family="${font}" fill="${c}">${t1}</text>
-        <circle cx="36" cy="52" r="26" fill="none" stroke="${c}" stroke-width="${sw * 0.9}"/>
-        <line x1="10" y1="52" x2="62" y2="52" stroke="${c}" stroke-width="${sw * 0.8}"/>
-        <line x1="36" y1="26" x2="36" y2="78" stroke="${c}" stroke-width="${sw * 0.8}"/>
-        <line x1="36" y1="26" x2="36" y2="52" stroke="${c}" stroke-width="${sw * 2.2}"/>
+        <circle cx="36" cy="52" r="26" fill="none" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
+        <line x1="10" y1="52" x2="62" y2="52" stroke="${c}" stroke-width="${
+        sw * 0.8
+      }"/>
+        <line x1="36" y1="26" x2="36" y2="78" stroke="${c}" stroke-width="${
+        sw * 0.8
+      }"/>
+        <line x1="36" y1="26" x2="36" y2="52" stroke="${c}" stroke-width="${
+        sw * 2.2
+      }"/>
         <polygon points="36,24 31,34 41,34" fill="${c}"/>
       </svg>`;
 
@@ -537,10 +559,14 @@ export function renderSymbolSvgString(
     case "elevation_marker":
       return `<svg viewBox="0 0 192 64" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
         <line x1="8" y1="32" x2="184" y2="32" stroke="${c}" stroke-width="${sw}"/>
-        <circle cx="152" cy="32" r="12" fill="none" stroke="${c}" stroke-width="${sw * 0.9}"/>
+        <circle cx="152" cy="32" r="12" fill="none" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
         <path d="M152,32 L152,20 A12,12 0 0,1 164,32 Z" fill="${c}"/>
         <path d="M152,32 L152,44 A12,12 0 0,1 140,32 Z" fill="${c}"/>
-        <line x1="152" y1="14" x2="152" y2="50" stroke="${c}" stroke-width="${sw * 0.8}"/>
+        <line x1="152" y1="14" x2="152" y2="50" stroke="${c}" stroke-width="${
+        sw * 0.8
+      }"/>
         <text x="132" y="24" text-anchor="end" font-size="13" font-weight="700" font-family="${font}" fill="${c}">${t1}</text>
         <text x="132" y="48" text-anchor="end" font-size="12" font-weight="500" font-family="${font}" fill="${c}">${t2}</text>
       </svg>`;
@@ -549,7 +575,9 @@ export function renderSymbolSvgString(
       return `<svg viewBox="0 0 88 96" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
         <polygon points="44,6 15,38 73,38" fill="${c}"/>
         <circle cx="44" cy="54" r="30" fill="#ffffff" stroke="${c}" stroke-width="${sw}"/>
-        <line x1="14" y1="54" x2="74" y2="54" stroke="${c}" stroke-width="${sw * 0.9}"/>
+        <line x1="14" y1="54" x2="74" y2="54" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
         <text x="44" y="46" text-anchor="middle" font-size="15" font-weight="700" font-family="${font}" fill="${c}">${t1}</text>
         <text x="44" y="72" text-anchor="middle" font-size="13" font-weight="600" font-family="${font}" fill="${c}">${t2}</text>
       </svg>`;
@@ -561,7 +589,9 @@ export function renderSymbolSvgString(
         <rect x="12" y="32" width="5" height="24" fill="${c}"/>
         <polygon points="108,10 80,54 136,54" fill="${c}"/>
         <circle cx="108" cy="54" r="24" fill="#ffffff" stroke="${c}" stroke-width="${sw}"/>
-        <line x1="84" y1="54" x2="132" y2="54" stroke="${c}" stroke-width="${sw * 0.9}"/>
+        <line x1="84" y1="54" x2="132" y2="54" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
         <text x="108" y="48" text-anchor="middle" font-size="13" font-weight="700" font-family="${font}" fill="${c}">${t1}</text>
         <text x="108" y="69" text-anchor="middle" font-size="11" font-weight="600" font-family="${font}" fill="${c}">${t2}</text>
       </svg>`;
@@ -569,8 +599,12 @@ export function renderSymbolSvgString(
     case "interior_elev":
       return `<svg viewBox="0 0 64 72" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
         <circle cx="32" cy="28" r="20" fill="none" stroke="${c}" stroke-width="${sw}"/>
-        <line x1="18" y1="14" x2="46" y2="42" stroke="${c}" stroke-width="${sw * 0.8}"/>
-        <line x1="46" y1="14" x2="18" y2="42" stroke="${c}" stroke-width="${sw * 0.8}"/>
+        <line x1="18" y1="14" x2="46" y2="42" stroke="${c}" stroke-width="${
+        sw * 0.8
+      }"/>
+        <line x1="46" y1="14" x2="18" y2="42" stroke="${c}" stroke-width="${
+        sw * 0.8
+      }"/>
         <path d="M32,28 L18,42 A20,20 0 0,0 46,42 Z" fill="${c}"/>
         <line x1="16" y1="60" x2="44" y2="60" stroke="${c}" stroke-width="${sw}"/>
         <polygon points="48,60 40,55 40,65" fill="${c}"/>
@@ -583,26 +617,44 @@ export function renderSymbolSvgString(
 
     case "dimension_line":
       return `<svg viewBox="0 0 168 48" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-        <line x1="18" y1="10" x2="18" y2="38" stroke="${c}" stroke-width="${sw * 0.85}"/>
-        <line x1="150" y1="10" x2="150" y2="38" stroke="${c}" stroke-width="${sw * 0.85}"/>
-        <line x1="10" y1="24" x2="54" y2="24" stroke="${c}" stroke-width="${sw * 0.9}"/>
-        <line x1="114" y1="24" x2="158" y2="24" stroke="${c}" stroke-width="${sw * 0.9}"/>
-        <line x1="12" y1="30" x2="24" y2="18" stroke="${c}" stroke-width="${sw * 1.1}"/>
-        <line x1="144" y1="30" x2="156" y2="18" stroke="${c}" stroke-width="${sw * 1.1}"/>
+        <line x1="18" y1="10" x2="18" y2="38" stroke="${c}" stroke-width="${
+        sw * 0.85
+      }"/>
+        <line x1="150" y1="10" x2="150" y2="38" stroke="${c}" stroke-width="${
+        sw * 0.85
+      }"/>
+        <line x1="10" y1="24" x2="54" y2="24" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
+        <line x1="114" y1="24" x2="158" y2="24" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
+        <line x1="12" y1="30" x2="24" y2="18" stroke="${c}" stroke-width="${
+        sw * 1.1
+      }"/>
+        <line x1="144" y1="30" x2="156" y2="18" stroke="${c}" stroke-width="${
+        sw * 1.1
+      }"/>
         <text x="84" y="29" text-anchor="middle" font-size="14" font-weight="600" font-family="${font}" fill="${c}">${t1}</text>
       </svg>`;
 
     case "room_tag":
       return `<svg viewBox="0 0 136 72" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
         <text x="68" y="24" text-anchor="middle" font-size="13" font-weight="700" letter-spacing="0.8" font-family="${font}" fill="${c}">${t1}</text>
-        <rect x="16" y="34" width="104" height="28" fill="none" stroke="${c}" stroke-width="${sw * 0.9}"/>
+        <rect x="16" y="34" width="104" height="28" fill="none" stroke="${c}" stroke-width="${
+        sw * 0.9
+      }"/>
         <text x="68" y="53" text-anchor="middle" font-size="12" font-weight="600" font-family="${font}" fill="${c}">${t2}</text>
       </svg>`;
 
     case "flow_arrow":
       return `<svg viewBox="0 0 144 56" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-        <line x1="10" y1="36" x2="128" y2="36" stroke="${c}" stroke-width="${sw * 1.1}" stroke-linecap="round"/>
-        <polyline points="116,26 128,36 116,46" fill="none" stroke="${c}" stroke-width="${sw * 1.1}" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="10" y1="36" x2="128" y2="36" stroke="${c}" stroke-width="${
+        sw * 1.1
+      }" stroke-linecap="round"/>
+        <polyline points="116,26 128,36 116,46" fill="none" stroke="${c}" stroke-width="${
+        sw * 1.1
+      }" stroke-linecap="round" stroke-linejoin="round"/>
         <text x="68" y="20" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="1.2" font-family="${font}" fill="${c}">${t1}</text>
       </svg>`;
 
@@ -646,7 +698,9 @@ export function renderSymbolSvgString(
     case "detail_callout":
       return `<svg viewBox="0 0 96 96" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
         <circle cx="48" cy="48" r="32" fill="none" stroke="${c}" stroke-width="${sw}" stroke-dasharray="6,4"/>
-        <circle cx="48" cy="48" r="20" fill="none" stroke="${c}" stroke-width="${sw * 0.85}"/>
+        <circle cx="48" cy="48" r="20" fill="none" stroke="${c}" stroke-width="${
+        sw * 0.85
+      }"/>
         <text x="48" y="53" text-anchor="middle" font-size="13" font-weight="700" font-family="${font}" fill="${c}">${t1}</text>
       </svg>`;
 
@@ -731,7 +785,8 @@ export function SymbolPickerModal({
         <div className="px-5 py-4 border-b border-neutral-200 flex justify-between items-center bg-neutral-50 shrink-0">
           <div>
             <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 flex items-center gap-2">
-              <Compass size={16} /> Scrapbook Simbol Arsitektur &amp; Analisa Site
+              <Compass size={16} /> Scrapbook Simbol Arsitektur &amp; Analisa
+              Site
             </h4>
             <p className="text-[11px] text-neutral-500 mt-0.5">
               Klik simbol untuk menempel ke papan — semua teks &amp; warna bisa
