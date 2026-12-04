@@ -38,6 +38,7 @@ import {
   ArrowDownToLine,
   ChevronUp,
   ChevronDown,
+  Hash,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -73,8 +74,9 @@ type ToolType = "select" | "pan" | "pen" | "eraser";
 type PaperSizeId = "a4" | "a3" | "a2" | "a1" | "f4" | "slide";
 type PaperOrientation = "landscape" | "portrait";
 type CoverTextMode = "auto" | "dark" | "light";
-type BoardTabId = "moodboard" | "render_3d";
+type BoardTabId = "site_analysis" | "moodboard" | "render_3d";
 type ImageQualityMode = "standard" | "hd" | "original";
+type HatchPatternId = "diagonal" | "cross" | "dots" | "solid";
 
 interface Point {
   x: number;
@@ -98,8 +100,9 @@ interface BoardItem {
   id: string;
   projectId: string;
   boardId?: BoardTabId;
-  type: "sticky" | "image" | "text" | "frame" | "stroke" | "symbol";
+  type: "sticky" | "image" | "text" | "frame" | "stroke" | "symbol" | "hatch";
   symbolId?: ArchSymbolId;
+  hatchPattern?: HatchPatternId;
   x: number;
   y: number;
   width?: number;
@@ -148,10 +151,17 @@ function isSchematicOrLater(project: any): boolean {
 }
 
 function getDefaultCoverSubtitle(boardId: BoardTabId): string {
+  if (boardId === "site_analysis") return "SITE ANALYSIS FOR";
   return boardId === "render_3d" ? "3D IMAGE CONCEPT FOR" : "MOOD IMAGES FOR";
 }
 
+function getBoardDisplayLabel(boardId: BoardTabId): string {
+  if (boardId === "site_analysis") return "Site Analysis";
+  return boardId === "render_3d" ? "3D Image Concept" : "Mood Images";
+}
+
 const COVER_SUBTITLE_PRESETS = [
+  "SITE ANALYSIS FOR",
   "MOOD IMAGES FOR",
   "3D IMAGE CONCEPT FOR",
   "IMAGE RENDER FOR",
@@ -252,6 +262,7 @@ const PEN_COLORS = [
 const QUICK_PRO_COLORS = [
   "#171717",
   "#dc2626",
+  "#ea580c",
   "#1d4ed8",
   "#047857",
   "#9a3412",
@@ -298,6 +309,49 @@ function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
     ).toLowerCase();
   }
   return fallback;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const full = normalizeColorToHex(hex, "#dc2626").slice(1);
+  const r = parseInt(full.slice(0, 2), 16) || 0;
+  const g = parseInt(full.slice(2, 4), 16) || 0;
+  const b = parseInt(full.slice(4, 6), 16) || 0;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getHatchCss(
+  pattern: HatchPatternId = "diagonal",
+  color = "#dc2626"
+): {
+  backgroundImage?: string;
+  backgroundColor?: string;
+  backgroundSize?: string;
+} {
+  const line = hexToRgba(color, 0.55);
+  const tint = hexToRgba(color, 0.1);
+  if (pattern === "solid") {
+    return { backgroundColor: hexToRgba(color, 0.22) };
+  }
+  if (pattern === "dots") {
+    return {
+      backgroundColor: tint,
+      backgroundImage: `radial-gradient(${hexToRgba(
+        color,
+        0.65
+      )} 1.5px, transparent 1.5px)`,
+      backgroundSize: "10px 10px",
+    };
+  }
+  if (pattern === "cross") {
+    return {
+      backgroundColor: tint,
+      backgroundImage: `repeating-linear-gradient(45deg, ${line} 0px, ${line} 1.5px, transparent 1.5px, transparent 10px), repeating-linear-gradient(-45deg, ${line} 0px, ${line} 1.5px, transparent 1.5px, transparent 10px)`,
+    };
+  }
+  return {
+    backgroundColor: tint,
+    backgroundImage: `repeating-linear-gradient(45deg, ${line} 0px, ${line} 1.5px, transparent 1.5px, transparent 10px)`,
+  };
 }
 
 function isLightHexColor(hex: string): boolean {
@@ -669,14 +723,21 @@ export default function ProjectWhiteboard({
   }, [pan, zoom, snapToGrid, activeBoardId, imageQuality, smartAlignEnabled]);
 
   useEffect(() => {
-    if (!schematicUnlocked && activeBoardId !== "moodboard") {
+    if (!schematicUnlocked && activeBoardId === "render_3d") {
       setActiveBoardId("moodboard");
     }
   }, [schematicUnlocked, activeBoardId]);
 
   const settingsDocId =
-    activeBoardId === "render_3d" ? `${project.id}__render_3d` : project.id;
+    activeBoardId === "render_3d"
+      ? `${project.id}__render_3d`
+      : activeBoardId === "site_analysis"
+      ? `${project.id}__site_analysis`
+      : project.id;
 
+  const siteAnalysisCount = allProjectItems.filter(
+    (i) => i.boardId === "site_analysis"
+  ).length;
   const moodboardCount = allProjectItems.filter(
     (i) => !i.boardId || i.boardId === "moodboard"
   ).length;
@@ -687,6 +748,8 @@ export default function ProjectWhiteboard({
   const items = allProjectItems.filter((item) =>
     activeBoardId === "render_3d"
       ? item.boardId === "render_3d"
+      : activeBoardId === "site_analysis"
+      ? item.boardId === "site_analysis"
       : !item.boardId || item.boardId === "moodboard"
   );
 
@@ -942,7 +1005,10 @@ export default function ProjectWhiteboard({
     }
     setActiveBoardId(nextBoard);
     const targetPage =
-      nextBoard === "render_3d" && render3dCount === 0 ? -1 : 0;
+      (nextBoard === "render_3d" && render3dCount === 0) ||
+      (nextBoard === "site_analysis" && siteAnalysisCount === 0)
+        ? -1
+        : 0;
     setActivePageIndex(targetPage);
     setTimeout(() => focusPage(targetPage), 120);
   };
@@ -1097,7 +1163,12 @@ export default function ProjectWhiteboard({
       zIndex: getNextTopZIndex(),
       content: srcUrl,
       title:
-        title || (curBoard === "render_3d" ? "3D Image Concept" : "Referensi"),
+        title ||
+        (curBoard === "site_analysis"
+          ? "Peta Tapak"
+          : curBoard === "render_3d"
+          ? "3D Image Concept"
+          : "Referensi"),
       crop: null,
       locked: false,
       authorName: senderName,
@@ -1258,7 +1329,7 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Keyboard Shortcuts Pro (Arrow Nudge, Ctrl+D Duplicate, Delete, Esc)
+  // Keyboard Shortcuts Pro
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
@@ -1529,7 +1600,7 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Export Cover + Multi-Lembar Kerja ke PDF (termasuk urutan zIndex, opacity, rotasi, simbol)
+  // Export Cover + Multi-Lembar Kerja ke PDF (termasuk Zona Arsir / Hatch + Simbol)
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
     const cardsList = items
@@ -1538,7 +1609,8 @@ export default function ProjectWhiteboard({
           i.type === "sticky" ||
           i.type === "image" ||
           i.type === "text" ||
-          i.type === "symbol"
+          i.type === "symbol" ||
+          i.type === "hatch"
       )
       .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
     const strokesList = items.filter((i) => i.type === "stroke");
@@ -1554,10 +1626,13 @@ export default function ProjectWhiteboard({
       year: "numeric",
     });
 
-    const boardLabelFooter =
-      activeBoardId === "render_3d" ? "3D Image Concept" : "Mood Images";
+    const boardLabelFooter = getBoardDisplayLabel(activeBoardId);
     const pdfFilePrefix =
-      activeBoardId === "render_3d" ? "3D_Image_Concept" : "Moodboard";
+      activeBoardId === "site_analysis"
+        ? "Site_Analysis"
+        : activeBoardId === "render_3d"
+        ? "3D_Image_Concept"
+        : "Moodboard";
 
     const footerScale = spec.footerPx / 48;
     const strokesHtml = strokesList
@@ -1610,6 +1685,39 @@ export default function ProjectWhiteboard({
           const sx = c.flipX ? -1 : 1;
           const sy = c.flipY ? -1 : 1;
           const tf = `rotate(${rot}deg) scale(${sx}, ${sy})`;
+
+          if (c.type === "hatch") {
+            const w = c.width || 240;
+            const h = c.height || 168;
+            const col = c.color || "#dc2626";
+            const sw = c.strokeWidth || 2;
+            const hCss = getHatchCss(c.hatchPattern || "diagonal", col);
+            const bgParts: string[] = [];
+            if (hCss.backgroundColor)
+              bgParts.push(`background-color:${hCss.backgroundColor}`);
+            if (hCss.backgroundImage)
+              bgParts.push(`background-image:${hCss.backgroundImage}`);
+            if (hCss.backgroundSize)
+              bgParts.push(`background-size:${hCss.backgroundSize}`);
+            const labelBadge = c.content
+              ? `<div style="background:rgba(255,255,255,0.88);color:${escapeHtml(
+                  col
+                )};border:1px solid ${escapeHtml(
+                  col
+                )};padding:2px 8px;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${escapeHtml(
+                  c.content
+                )}</div>`
+              : "";
+            return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
+              c.y
+            )};width:${pctW(w)};height:${pctH(
+              h
+            )};opacity:${op};transform:${tf};border:${sw}px solid ${escapeHtml(
+              col
+            )};${bgParts.join(
+              ";"
+            )};display:flex;align-items:center;justify-content:center;box-sizing:border-box;z-index:${zIdx};">${labelBadge}</div>`;
+          }
 
           if (c.type === "symbol") {
             const def = getSymbolDef(c.symbolId);
@@ -1888,6 +1996,41 @@ export default function ProjectWhiteboard({
     }
   };
 
+  const handleAddHatchZone = async () => {
+    const pos = getViewportCenterWorld();
+    try {
+      const docRef = await addDoc(collection(db, "project_whiteboards"), {
+        projectId: project.id,
+        boardId: activeBoardId,
+        type: "hatch",
+        hatchPattern: "diagonal",
+        x: snapVal(pos.x),
+        y: snapVal(pos.y),
+        width: 240,
+        height: 168,
+        rotation: 0,
+        opacity: 0.85,
+        strokeWidth: 2,
+        zIndex: getNextTopZIndex(),
+        color: "#dc2626",
+        content: "ZONA TAPAK",
+        locked: false,
+        authorName: senderName,
+        authorEmail: (currentUser?.email || "").toLowerCase(),
+        createdAtMs: Date.now(),
+        createdAt: serverTimestamp(),
+      });
+      setTool("select");
+      setSelectedId(docRef.id);
+      setShowInspector(true);
+      showToast(
+        "Zona Arsir (Hatch) ditempel — atur pola & warna di panel kanan."
+      );
+    } catch (err) {
+      console.error("Gagal menambah zona arsir:", err);
+    }
+  };
+
   const handleAddFrame = async () => {
     const pos = getViewportCenterWorld();
     try {
@@ -1901,7 +2044,9 @@ export default function ProjectWhiteboard({
         height: 360,
         zIndex: 5,
         title:
-          activeBoardId === "render_3d"
+          activeBoardId === "site_analysis"
+            ? "Area Peta & Analisa Site"
+            : activeBoardId === "render_3d"
             ? "Area 3D Image / Render"
             : "Area Konsep / Moodboard",
         locked: false,
@@ -1970,8 +2115,7 @@ export default function ProjectWhiteboard({
     try {
       await saveImageToBoard(
         convertDriveLink(imageUrlInput),
-        imageCaptionInput.trim() ||
-          (activeBoardId === "render_3d" ? "3D Image Render" : "Referensi"),
+        imageCaptionInput.trim() || getBoardDisplayLabel(activeBoardId),
         getViewportCenterWorld()
       );
       setImageUrlInput("");
@@ -2194,7 +2338,8 @@ export default function ProjectWhiteboard({
         i.type === "sticky" ||
         i.type === "image" ||
         i.type === "text" ||
-        i.type === "symbol"
+        i.type === "symbol" ||
+        i.type === "hatch"
     )
     .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
   const strokes = items.filter((i) => i.type === "stroke");
@@ -2376,7 +2521,7 @@ export default function ProjectWhiteboard({
           <button
             type="button"
             onClick={() => setShowInspector(!showInspector)}
-            title="Tampilkan / Sembunyikan Panel Properti Kanan (CorelDRAW Style)"
+            title="Tampilkan / Sembunyikan Panel Properti Kanan"
             className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
               showInspector
                 ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
@@ -2436,12 +2581,33 @@ export default function ProjectWhiteboard({
         </div>
       </div>
 
-      {/* BAR SWITCHER MULTI-WHITEBOARD */}
+      {/* BAR SWITCHER MULTI-WHITEBOARD (SITE ANALYSIS + MOOD IMAGES + 3D CONCEPT) */}
       <div className="bg-neutral-50 border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold inline-flex items-center gap-1">
             <Layers size={12} /> Papan:
           </span>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchBoard("site_analysis")}
+            className={`px-3 py-1 text-[11px] uppercase tracking-wider border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+              activeBoardId === "site_analysis"
+                ? "bg-emerald-700 text-white border-emerald-700 font-semibold"
+                : "bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100"
+            }`}
+          >
+            <span>00. Site Analysis</span>
+            <span
+              className={`text-[10px] px-1.5 rounded-sm ${
+                activeBoardId === "site_analysis"
+                  ? "bg-white/20 text-white"
+                  : "bg-white text-emerald-800"
+              }`}
+            >
+              {siteAnalysisCount}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -2493,9 +2659,9 @@ export default function ProjectWhiteboard({
         </div>
 
         <span className="text-[11px] text-neutral-500 hidden lg:inline">
-          Pintasan Pro: <strong>Panah</strong> geser presisi •{" "}
-          <strong>Ctrl+D</strong> duplikat • <strong>Del</strong> hapus • klik
-          simbol untuk edit teks &amp; warna di panel kanan
+          Pintasan: <strong>Panah</strong> geser presisi •{" "}
+          <strong>Ctrl+D</strong> duplikat • <strong>Del</strong> hapus •{" "}
+          <strong>Ikon #</strong> tambah Zona Arsir (Hatch)
         </span>
       </div>
 
@@ -2507,7 +2673,7 @@ export default function ProjectWhiteboard({
               <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
                 <Upload size={32} className="mx-auto text-neutral-900 mb-3" />
                 <p className="text-sm font-semibold text-neutral-900 uppercase tracking-wider">
-                  Lepaskan Foto di Sini
+                  Lepaskan Foto / Peta di Sini
                 </p>
               </div>
             </div>
@@ -2549,7 +2715,7 @@ export default function ProjectWhiteboard({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Upload Foto HD dari PC"
+              title="Upload Foto / Screenshot Peta HD dari PC"
               className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
             >
               <Upload size={17} />
@@ -2565,10 +2731,18 @@ export default function ProjectWhiteboard({
             <button
               type="button"
               onClick={() => setShowSymbolModal(true)}
-              title="Scrapbook Simbol Arsitektur (AutoCAD / SketchUp LayOut)"
+              title="Scrapbook Simbol Analisa Site & Gambar Kerja"
               className="p-2.5 text-blue-700 bg-blue-50 hover:bg-blue-100 cursor-pointer flex items-center justify-center"
             >
               <Compass size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddHatchZone()}
+              title="Tambah Zona Arsir / Hatch Pattern (Analisa Site)"
+              className="p-2.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
+            >
+              <Hash size={17} />
             </button>
             <button
               type="button"
@@ -2801,15 +2975,14 @@ export default function ProjectWhiteboard({
                         )}px`,
                       }}
                       className={`text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1 ${
-                        activeBoardId === "render_3d"
+                        activeBoardId === "site_analysis"
+                          ? "bg-emerald-700"
+                          : activeBoardId === "render_3d"
                           ? "bg-blue-700"
                           : "bg-neutral-900"
                       }`}
                     >
-                      COVER{" "}
-                      {activeBoardId === "render_3d"
-                        ? "3D CONCEPT"
-                        : "MOODBOARD"}{" "}
+                      COVER {getBoardDisplayLabel(activeBoardId).toUpperCase()}{" "}
                       — {spec.label} {paperOrientation.toUpperCase()} (
                       {paperWMm} × {paperHMm} mm)
                     </span>
@@ -3023,9 +3196,7 @@ export default function ProjectWhiteboard({
                               className="font-semibold text-neutral-900"
                             >
                               {project.name} —{" "}
-                              {activeBoardId === "render_3d"
-                                ? "3D Image Concept"
-                                : "Mood Images"}
+                              {getBoardDisplayLabel(activeBoardId)}
                             </p>
                             <p
                               style={{
@@ -3140,7 +3311,7 @@ export default function ProjectWhiteboard({
                 );
               })}
 
-              {/* LAYER 2: SIMBOL, FOTO, STICKY, TEKS */}
+              {/* LAYER 2: ZONA ARSIR (HATCH), SIMBOL, FOTO, STICKY, TEKS */}
               {cards.map((raw, idx) => {
                 const item = getMergedItem(raw);
                 const isSelected = selectedId === item.id;
@@ -3151,7 +3322,92 @@ export default function ProjectWhiteboard({
                 const sx = item.flipX ? -1 : 1;
                 const sy = item.flipY ? -1 : 1;
 
-                // SIMBOL GAMBAR KERJA
+                // ZONA ARSIR / HATCH PATTERN (ANALISA SITE)
+                if (item.type === "hatch") {
+                  const hw = item.width || 240;
+                  const hh = item.height || 168;
+                  const col = item.color || "#dc2626";
+                  const sw = item.strokeWidth || 2;
+                  const hatchStyle = getHatchCss(
+                    item.hatchPattern || "diagonal",
+                    col
+                  );
+
+                  return (
+                    <div
+                      key={item.id}
+                      onPointerDown={(e) => {
+                        if (isDrawingOrPanningMode) return;
+                        e.stopPropagation();
+                        setSelectedId(item.id);
+                        if (isLocked) return;
+                        setDragState({
+                          id: item.id,
+                          startClientX: e.clientX,
+                          startClientY: e.clientY,
+                          origX: item.x,
+                          origY: item.y,
+                          width: hw,
+                          height: hh,
+                        });
+                      }}
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: hw,
+                        height: hh,
+                        opacity: op,
+                        transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        border: `${sw}px solid ${col}`,
+                        ...hatchStyle,
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                      }}
+                      className={`absolute flex items-center justify-center ${
+                        isLocked ? "cursor-default" : "cursor-move"
+                      } ${
+                        isSelected
+                          ? isLocked
+                            ? "outline outline-2 outline-amber-600"
+                            : "outline outline-2 outline-neutral-900"
+                          : ""
+                      }`}
+                    >
+                      {item.content && (
+                        <span
+                          style={{ color: col, borderColor: col }}
+                          className="bg-white/90 border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider pointer-events-none"
+                        >
+                          {item.content}
+                        </span>
+                      )}
+
+                      {isLocked && !isSelected && (
+                        <span className="absolute top-1 right-1 bg-neutral-900/75 text-white p-0.5 rounded-sm pointer-events-none">
+                          <Lock size={10} />
+                        </span>
+                      )}
+
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: hw,
+                              origH: hh,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                // SIMBOL GAMBAR KERJA & ANALISA SITE
                 if (item.type === "symbol") {
                   const def = getSymbolDef(item.symbolId);
                   const symW = item.width || def.defaultW;
@@ -3546,9 +3802,7 @@ export default function ProjectWhiteboard({
           </div>
         </div>
 
-        {/* ================================================================ */}
-        {/* PANEL PROPERTI PRO (KANAN) — GAYA CORELDRAW / SKETCHUP LAYOUT    */}
-        {/* ================================================================ */}
+        {/* PANEL PROPERTI PRO (KANAN) */}
         {showInspector && (
           <aside className="w-72 bg-white border-l border-neutral-200 flex flex-col shrink-0 z-30 overflow-y-auto">
             <div className="px-4 py-3 border-b border-neutral-200 flex justify-between items-center bg-neutral-50">
@@ -3570,10 +3824,11 @@ export default function ProjectWhiteboard({
                   Belum ada objek dipilih.
                 </p>
                 <p className="leading-relaxed">
-                  Klik salah satu <strong>Simbol</strong>, <strong>Foto</strong>
-                  , <strong>Teks</strong>, atau <strong>Sticky Note</strong> di
-                  kanvas untuk mengedit tulisan, warna, ketebalan garis, rotasi,
-                  layer, atau perataan presisi.
+                  Klik salah satu <strong>Simbol</strong>,{" "}
+                  <strong>Zona Arsir</strong>, <strong>Foto</strong>, atau{" "}
+                  <strong>Teks</strong> di kanvas untuk mengedit tulisan, warna,
+                  pola arsir, ketebalan garis, rotasi, layer, atau perataan
+                  presisi.
                 </p>
                 <button
                   type="button"
@@ -3581,6 +3836,13 @@ export default function ProjectWhiteboard({
                   className="w-full py-2 px-3 bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Compass size={14} /> Buka Scrapbook Simbol
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleAddHatchZone()}
+                  className="w-full py-2 px-3 border border-emerald-700 bg-emerald-50 hover:bg-emerald-700 hover:text-white text-emerald-900 text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Hash size={14} /> Tambah Zona Arsir (Hatch)
                 </button>
               </div>
             ) : (
@@ -3591,8 +3853,10 @@ export default function ProjectWhiteboard({
                     <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500">
                       {selectedItem.type === "symbol"
                         ? getSymbolDef(selectedItem.symbolId).label
+                        : selectedItem.type === "hatch"
+                        ? "Zona Arsir (Hatch)"
                         : selectedItem.type === "image"
-                        ? "Foto / Render"
+                        ? "Foto / Peta"
                         : selectedItem.type === "text"
                         ? "Teks Judul"
                         : selectedItem.type === "sticky"
@@ -3659,7 +3923,57 @@ export default function ProjectWhiteboard({
                   )}
                 </div>
 
-                {/* EDIT TULISAN DI DALAM SIMBOL (1–3 KOLOM OTOMATIS) */}
+                {/* PENGATURAN KHUSUS ZONA ARSIR (HATCH) */}
+                {selectedItem.type === "hatch" && (
+                  <div className="space-y-2.5 pb-3 border-b border-neutral-200">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                      Label &amp; Pola Arsir (Hatch)
+                    </span>
+                    <div>
+                      <label className="block text-[10px] text-neutral-500 mb-0.5">
+                        Label Zona (Kosongkan jika polos)
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedItem.content || ""}
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            content: e.target.value,
+                          })
+                        }
+                        placeholder="ZONA TAPAK / RTH / PARKIR"
+                        className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900 select-text"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {[
+                        { id: "diagonal" as HatchPatternId, label: "Diagonal" },
+                        { id: "cross" as HatchPatternId, label: "Silang" },
+                        { id: "dots" as HatchPatternId, label: "Titik-Titik" },
+                        { id: "solid" as HatchPatternId, label: "Polos" },
+                      ].map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              hatchPattern: p.id,
+                            })
+                          }
+                          className={`py-1.5 text-[10px] uppercase tracking-wider border cursor-pointer ${
+                            (selectedItem.hatchPattern || "diagonal") === p.id
+                              ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
+                              : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* EDIT TULISAN DI DALAM SIMBOL */}
                 {selectedItem.type === "symbol" &&
                   (() => {
                     const sDef = getSymbolDef(selectedItem.symbolId);
@@ -3723,9 +4037,10 @@ export default function ProjectWhiteboard({
                     );
                   })()}
 
-                {/* WARNA & KETEBALAN GARIS (SIMBOL & TEKS) */}
+                {/* WARNA & KETEBALAN GARIS (SIMBOL, HATCH & TEKS) */}
                 {(selectedItem.type === "symbol" ||
-                  selectedItem.type === "text") && (
+                  selectedItem.type === "text" ||
+                  selectedItem.type === "hatch") && (
                   <div className="space-y-2.5 pb-3 border-b border-neutral-200">
                     <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
                       Warna &amp; Gaya
@@ -3764,7 +4079,8 @@ export default function ProjectWhiteboard({
                       />
                     </div>
 
-                    {selectedItem.type === "symbol" && (
+                    {(selectedItem.type === "symbol" ||
+                      selectedItem.type === "hatch") && (
                       <div>
                         <div className="flex justify-between text-[10px] text-neutral-500 mb-0.5">
                           <span>Ketebalan Garis</span>
@@ -3837,7 +4153,7 @@ export default function ProjectWhiteboard({
                   </div>
                 )}
 
-                {/* TRANSFORMASI PRESISI (X, Y, W, H, ROTASI, FLIP, OPACITY) */}
+                {/* TRANSFORMASI PRESISI */}
                 <div className="space-y-2.5 pb-3 border-b border-neutral-200">
                   <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
                     Posisi, Ukuran &amp; Rotasi
@@ -3909,7 +4225,6 @@ export default function ProjectWhiteboard({
                     </div>
                   </div>
 
-                  {/* Rotasi + Flip */}
                   <div className="space-y-1.5">
                     <div className="flex justify-between items-center text-[10px] text-neutral-500">
                       <span>Rotasi</span>
@@ -3976,7 +4291,6 @@ export default function ProjectWhiteboard({
                     </div>
                   </div>
 
-                  {/* Opacity */}
                   <div>
                     <div className="flex justify-between text-[10px] text-neutral-500 mb-0.5">
                       <span>Transparansi (Opacity)</span>
@@ -4009,7 +4323,7 @@ export default function ProjectWhiteboard({
                   </div>
                 </div>
 
-                {/* LAYER ORDERING (SUSUNAN TUMPUKAN) */}
+                {/* LAYER ORDERING */}
                 {selectedItem.type !== "frame" && (
                   <div className="space-y-2 pb-3 border-b border-neutral-200">
                     <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
@@ -4060,10 +4374,10 @@ export default function ProjectWhiteboard({
                   </div>
                 )}
 
-                {/* ALIGN TO SHEET (RATA KERTAS ALA CORELDRAW / PPTX) */}
+                {/* ALIGN TO SHEET */}
                 <div className="space-y-2">
                   <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
-                    Ratakankan ke Lembar Kertas
+                    Ratakan ke Lembar Kertas
                   </span>
                   <div className="grid grid-cols-3 gap-1 text-[10px]">
                     <button
@@ -4134,9 +4448,12 @@ export default function ProjectWhiteboard({
         )}
       </div>
 
-      {/* MODAL SCRAPBOOK SIMBOL ARSITEKTUR */}
+      {/* MODAL SCRAPBOOK SIMBOL ARSITEKTUR & ANALISA SITE */}
       {showSymbolModal && (
         <SymbolPickerModal
+          initialCategory={
+            activeBoardId === "site_analysis" ? "Analisa Site" : "all"
+          }
           onInsert={handleInsertArchSymbol}
           onClose={() => setShowSymbolModal(false)}
         />
@@ -4149,9 +4466,7 @@ export default function ProjectWhiteboard({
             <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
               <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 flex items-center gap-2">
                 <FileText size={16} /> Cover —{" "}
-                {activeBoardId === "render_3d"
-                  ? "3D Image Concept"
-                  : "Mood Images"}
+                {getBoardDisplayLabel(activeBoardId)}
               </h4>
               <button
                 type="button"
@@ -4398,7 +4713,9 @@ export default function ProjectWhiteboard({
                   value={imageCaptionInput}
                   onChange={(e) => setImageCaptionInput(e.target.value)}
                   placeholder={
-                    activeBoardId === "render_3d"
+                    activeBoardId === "site_analysis"
+                      ? "Contoh: Screenshot Google Maps Tapak"
+                      : activeBoardId === "render_3d"
                       ? "Contoh: Render Perspektif Fasad — Opsi 01"
                       : "Contoh: Referensi Material — Opsi A"
                   }
