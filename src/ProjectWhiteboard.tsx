@@ -25,6 +25,8 @@ import {
   RotateCcw,
   FileText,
   Edit2,
+  Layers,
+  Lock,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -39,6 +41,7 @@ import {
   onSnapshot,
   serverTimestamp,
 } from "firebase/firestore";
+import { inferWorkflowPhase } from "./ProjectHubModal";
 
 interface ProjectWhiteboardProps {
   project: any;
@@ -52,6 +55,7 @@ type ToolType = "select" | "pan" | "pen" | "eraser";
 type PaperSizeId = "a4" | "a3" | "a2" | "a1" | "f4" | "slide";
 type PaperOrientation = "landscape" | "portrait";
 type CoverTextMode = "auto" | "dark" | "light";
+type BoardTabId = "moodboard" | "render_3d";
 
 interface Point {
   x: number;
@@ -69,6 +73,7 @@ interface ImageCrop {
 interface BoardItem {
   id: string;
   projectId: string;
+  boardId?: BoardTabId;
   type: "sticky" | "image" | "text" | "frame" | "stroke";
   x: number;
   y: number;
@@ -93,8 +98,29 @@ const DEFAULT_COVER_BG = "#d8d3bc";
 const STUDIO_LOGO_URL =
   "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
 
+const PHASE_ORDER = [
+  "pra_desain",
+  "konsep",
+  "pengembangan",
+  "ded",
+  "tender_rab",
+  "serah_terima",
+  "done",
+];
+
+function isSchematicOrLater(project: any): boolean {
+  const phase = inferWorkflowPhase(project);
+  return PHASE_ORDER.indexOf(phase) >= 1;
+}
+
+function getDefaultCoverSubtitle(boardId: BoardTabId): string {
+  return boardId === "render_3d" ? "3D IMAGE CONCEPT FOR" : "MOOD IMAGES FOR";
+}
+
 const COVER_SUBTITLE_PRESETS = [
   "MOOD IMAGES FOR",
+  "3D IMAGE CONCEPT FOR",
+  "IMAGE RENDER FOR",
   "CONCEPT DESIGN FOR",
   "DESIGN DEVELOPMENT FOR",
   "MATERIAL BOARD FOR",
@@ -162,7 +188,9 @@ function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
       "#" + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]
     ).toLowerCase();
   }
-  const rgbMatch = clean.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
+  const rgbMatch = clean.match(
+    /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i
+  );
   if (rgbMatch) {
     const toHex = (n: number) => {
       const h = Math.max(0, Math.min(255, n)).toString(16);
@@ -299,7 +327,13 @@ export default function ProjectWhiteboard({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [items, setItems] = useState<BoardItem[]>([]);
+  // Otomatis membuka board baru "3D Image Concept / Image Render" saat masuk fase Schematic ke atas
+  const schematicUnlocked = isSchematicOrLater(project);
+  const [activeBoardId, setActiveBoardId] = useState<BoardTabId>(() =>
+    schematicUnlocked ? "render_3d" : "moodboard"
+  );
+
+  const [allProjectItems, setAllProjectItems] = useState<BoardItem[]>([]);
   const [loadingBoard, setLoadingBoard] = useState(true);
 
   const [pan, setPan] = useState<Point>({ x: 80, y: 40 });
@@ -312,13 +346,17 @@ export default function ProjectWhiteboard({
   const [paperOrientation, setPaperOrientation] =
     useState<PaperOrientation>("landscape");
   const [pageCount, setPageCount] = useState<number>(1);
-  const [activePageIndex, setActivePageIndex] = useState<number>(0);
+  const [activePageIndex, setActivePageIndex] = useState<number>(
+    schematicUnlocked ? -1 : 0
+  );
   const [showPrintArea, setShowPrintArea] = useState<boolean>(true);
   const [includeStudioFooter, setIncludeStudioFooter] = useState<boolean>(true);
 
-  // Pengaturan Cover Otomatis (Default #d8d3bc = rgb(216, 211, 188))
+  // Pengaturan Cover Otomatis per Board
   const [includeCoverPage, setIncludeCoverPage] = useState<boolean>(true);
-  const [coverSubtitle, setCoverSubtitle] = useState<string>("MOOD IMAGES FOR");
+  const [coverSubtitle, setCoverSubtitle] = useState<string>(
+    getDefaultCoverSubtitle(schematicUnlocked ? "render_3d" : "moodboard")
+  );
   const [coverTitle, setCoverTitle] = useState<string>(
     String(project?.name || "").toUpperCase()
   );
@@ -376,10 +414,33 @@ export default function ProjectWhiteboard({
     [id: string]: Partial<BoardItem>;
   }>({});
 
-  const panZoomRef = useRef({ pan, zoom, snapToGrid });
+  const panZoomRef = useRef({ pan, zoom, snapToGrid, activeBoardId });
   useEffect(() => {
-    panZoomRef.current = { pan, zoom, snapToGrid };
-  }, [pan, zoom, snapToGrid]);
+    panZoomRef.current = { pan, zoom, snapToGrid, activeBoardId };
+  }, [pan, zoom, snapToGrid, activeBoardId]);
+
+  // Jika fase proyek masih di Pra-Desain, pastikan tetap di board Mood Images
+  useEffect(() => {
+    if (!schematicUnlocked && activeBoardId !== "moodboard") {
+      setActiveBoardId("moodboard");
+    }
+  }, [schematicUnlocked, activeBoardId]);
+
+  const settingsDocId =
+    activeBoardId === "render_3d" ? `${project.id}__render_3d` : project.id;
+
+  const moodboardCount = allProjectItems.filter(
+    (i) => !i.boardId || i.boardId === "moodboard"
+  ).length;
+  const render3dCount = allProjectItems.filter(
+    (i) => i.boardId === "render_3d"
+  ).length;
+
+  const items = allProjectItems.filter((item) =>
+    activeBoardId === "render_3d"
+      ? item.boardId === "render_3d"
+      : !item.boardId || item.boardId === "moodboard"
+  );
 
   const spec = PAPER_SIZES[paperSize];
   const paperW = paperOrientation === "landscape" ? spec.longPx : spec.shortPx;
@@ -394,7 +455,7 @@ export default function ProjectWhiteboard({
     coverTitle.trim() || String(project?.name || "NAMA PROYEK")
   ).toUpperCase();
   const displayCoverSubtitle = (
-    coverSubtitle.trim() || "MOOD IMAGES FOR"
+    coverSubtitle.trim() || getDefaultCoverSubtitle(activeBoardId)
   ).toUpperCase();
   const displayCoverDate = coverDate.trim() || formatTodayDDMMYYYY();
 
@@ -450,10 +511,22 @@ export default function ProjectWhiteboard({
     return () => unsub();
   }, []);
 
-  // Sinkron pengaturan lembar & cover per proyek
+  // Sinkron pengaturan lembar & cover TERPISAH per Board (Mood Images vs 3D Image Concept)
   useEffect(() => {
+    setSelectedId(null);
+    setActiveStroke(null);
+    setLocalOverrides({});
+    setPaperSize("a3");
+    setPaperOrientation("landscape");
+    setPageCount(1);
+    setIncludeCoverPage(true);
+    setCoverSubtitle(getDefaultCoverSubtitle(activeBoardId));
+    setCoverTitle(String(project?.name || "").toUpperCase());
+    setCoverDate(formatTodayDDMMYYYY());
+    setHasProjectCustomCoverBg(false);
+
     const unsub = onSnapshot(
-      doc(db, "project_whiteboard_settings", project.id),
+      doc(db, "project_whiteboard_settings", settingsDocId),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as any;
@@ -472,8 +545,10 @@ export default function ProjectWhiteboard({
           if (typeof data.includeCoverPage === "boolean") {
             setIncludeCoverPage(data.includeCoverPage);
           }
-          if (typeof data.coverSubtitle === "string") {
+          if (typeof data.coverSubtitle === "string" && data.coverSubtitle.trim()) {
             setCoverSubtitle(data.coverSubtitle);
+          } else {
+            setCoverSubtitle(getDefaultCoverSubtitle(activeBoardId));
           }
           if (typeof data.coverTitle === "string" && data.coverTitle.trim()) {
             setCoverTitle(data.coverTitle);
@@ -498,12 +573,13 @@ export default function ProjectWhiteboard({
           }
         } else {
           setHasProjectCustomCoverBg(false);
+          setCoverSubtitle(getDefaultCoverSubtitle(activeBoardId));
         }
       },
       (err) => console.error("Gagal memuat pengaturan whiteboard:", err)
     );
     return () => unsub();
-  }, [project.id]);
+  }, [project.id, project.name, activeBoardId, settingsDocId]);
 
   useEffect(() => {
     if (!hasProjectCustomCoverBg) {
@@ -516,8 +592,13 @@ export default function ProjectWhiteboard({
   const saveBoardSettings = async (patch: Record<string, any>) => {
     try {
       await setDoc(
-        doc(db, "project_whiteboard_settings", project.id),
-        { projectId: project.id, ...patch, updatedAt: serverTimestamp() },
+        doc(db, "project_whiteboard_settings", settingsDocId),
+        {
+          projectId: project.id,
+          boardId: activeBoardId,
+          ...patch,
+          updatedAt: serverTimestamp(),
+        },
         { merge: true }
       );
     } catch (err) {
@@ -525,7 +606,7 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Sinkron item papan real-time
+  // Sinkron seluruh item whiteboard proyek real-time (filter per board di klien agar bebas index error)
   useEffect(() => {
     setLoadingBoard(true);
     const q = query(
@@ -538,7 +619,7 @@ export default function ProjectWhiteboard({
         const list: BoardItem[] = [];
         snapshot.forEach((d) => list.push({ id: d.id, ...(d.data() as any) }));
         list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
-        setItems(list);
+        setAllProjectItems(list);
         setLoadingBoard(false);
       },
       (err) => {
@@ -558,7 +639,7 @@ export default function ProjectWhiteboard({
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!rect) return;
     const availW = Math.max(280, rect.width - 130);
-    const availH = Math.max(220, rect.height - 105);
+    const availH = Math.max(220, rect.height - 135);
     const fitZoom = Math.min(
       1.1,
       Math.max(0.12, Math.min(availW / customPaperW, availH / customPaperH))
@@ -586,7 +667,21 @@ export default function ProjectWhiteboard({
       focusPage(idx);
     }, 100);
     return () => clearTimeout(t);
-  }, [paperSize, paperOrientation]);
+  }, [paperSize, paperOrientation, activeBoardId]);
+
+  const handleSwitchBoard = (nextBoard: BoardTabId) => {
+    if (nextBoard === "render_3d" && !schematicUnlocked) {
+      showToast(
+        "Pindahkan proyek ke Fase 02 (Konsep / Schematic) untuk membuka papan 3D Image Concept."
+      );
+      return;
+    }
+    setActiveBoardId(nextBoard);
+    const targetPage =
+      nextBoard === "render_3d" && render3dCount === 0 ? -1 : 0;
+    setActivePageIndex(targetPage);
+    setTimeout(() => focusPage(targetPage), 120);
+  };
 
   const handleChangePaperSize = (nextSize: PaperSizeId) => {
     setPaperSize(nextSize);
@@ -620,7 +715,8 @@ export default function ProjectWhiteboard({
 
     await saveBoardSettings({
       includeCoverPage: true,
-      coverSubtitle: coverSubtitle.trim() || "MOOD IMAGES FOR",
+      coverSubtitle:
+        coverSubtitle.trim() || getDefaultCoverSubtitle(activeBoardId),
       coverTitle: coverTitle.trim() || String(project?.name || ""),
       coverDate: coverDate.trim() || formatTodayDDMMYYYY(),
       coverBgColor: finalHex,
@@ -712,16 +808,19 @@ export default function ProjectWhiteboard({
     width = 336,
     height = 240
   ) => {
-    const { snapToGrid: curSnap } = panZoomRef.current;
+    const { snapToGrid: curSnap, activeBoardId: curBoard } = panZoomRef.current;
     const docRef = await addDoc(collection(db, "project_whiteboards"), {
       projectId: project.id,
+      boardId: curBoard,
       type: "image",
       x: snapVal(pos.x, curSnap),
       y: snapVal(pos.y, curSnap),
       width: snapVal(width, curSnap),
       height: snapVal(height, curSnap),
       content: srcUrl,
-      title: title || "Referensi",
+      title:
+        title ||
+        (curBoard === "render_3d" ? "3D Image Concept" : "Referensi"),
       crop: null,
       authorName: senderName,
       authorEmail: (currentUser?.email || "").toLowerCase(),
@@ -962,7 +1061,7 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Export Cover (dengan logo PNG transparan) + Multi-Lembar Kerja ke PDF
+  // Export Cover + Multi-Lembar Kerja board aktif ke PDF
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
     const cardsList = items.filter(
@@ -980,6 +1079,11 @@ export default function ProjectWhiteboard({
       month: "long",
       year: "numeric",
     });
+
+    const boardLabelFooter =
+      activeBoardId === "render_3d" ? "3D Image Concept" : "Mood Images";
+    const pdfFilePrefix =
+      activeBoardId === "render_3d" ? "3D_Image_Concept" : "Moodboard";
 
     const footerScale = spec.footerPx / 48;
     const strokesHtml = strokesList
@@ -1169,7 +1273,7 @@ export default function ProjectWhiteboard({
             12 * footerScale
           )}px;font-weight:700;color:#171717;">${escapeHtml(
             project.name
-          )}</div><div style="font-size:${Math.round(
+          )} — ${boardLabelFooter}</div><div style="font-size:${Math.round(
             9 * footerScale
           )}px;color:#525252;">${escapeHtml(
             project.category || ""
@@ -1199,9 +1303,9 @@ export default function ProjectWhiteboard({
       ? `Cover + ${pageCount} Lembar (${totalPdfPages} Hal)`
       : `${pageCount} Lembar`;
 
-    const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8" /><title>Moodboard_${escapeHtml(
+    const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8" /><title>${pdfFilePrefix}_${escapeHtml(
       project.name
-    )}_${spec.label}</title><style>@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF — ${labelSheetInfo} (${
+    )}_${spec.label}</title><style>@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${boardLabelFooter}) — ${labelSheetInfo} (${
       spec.label
     } ${paperOrientation.toUpperCase()} — ${paperWMm} × ${paperHMm} mm)</strong> — Aktifkan <em>Background graphics</em> saat Simpan PDF.</div><button onclick="window.print()">Cetak / Simpan PDF</button></div>${sheetsHtml.join(
       ""
@@ -1220,6 +1324,7 @@ export default function ProjectWhiteboard({
     try {
       const docRef = await addDoc(collection(db, "project_whiteboards"), {
         projectId: project.id,
+        boardId: activeBoardId,
         type: "sticky",
         x: snapVal(pos.x),
         y: snapVal(pos.y),
@@ -1244,6 +1349,7 @@ export default function ProjectWhiteboard({
     try {
       const docRef = await addDoc(collection(db, "project_whiteboards"), {
         projectId: project.id,
+        boardId: activeBoardId,
         type: "text",
         x: snapVal(pos.x),
         y: snapVal(pos.y),
@@ -1267,12 +1373,16 @@ export default function ProjectWhiteboard({
     try {
       const docRef = await addDoc(collection(db, "project_whiteboards"), {
         projectId: project.id,
+        boardId: activeBoardId,
         type: "frame",
         x: snapVal(pos.x - 96),
         y: snapVal(pos.y - 72),
         width: 504,
         height: 360,
-        title: "Area Konsep / Moodboard",
+        title:
+          activeBoardId === "render_3d"
+            ? "Area 3D Image / Render"
+            : "Area Konsep / Moodboard",
         authorName: senderName,
         authorEmail: (currentUser?.email || "").toLowerCase(),
         createdAtMs: Date.now(),
@@ -1291,7 +1401,8 @@ export default function ProjectWhiteboard({
     try {
       await saveImageToBoard(
         convertDriveLink(imageUrlInput),
-        imageCaptionInput.trim() || "Referensi / Gambar",
+        imageCaptionInput.trim() ||
+          (activeBoardId === "render_3d" ? "3D Image Render" : "Referensi"),
         getViewportCenterWorld()
       );
       setImageUrlInput("");
@@ -1325,7 +1436,7 @@ export default function ProjectWhiteboard({
     if (strokes.length === 0) return;
     if (
       !window.confirm(
-        `Hapus semua ${strokes.length} coretan pena di papan proyek ini?`
+        `Hapus semua ${strokes.length} coretan pena di papan ini?`
       )
     )
       return;
@@ -1438,6 +1549,7 @@ export default function ProjectWhiteboard({
         try {
           await addDoc(collection(db, "project_whiteboards"), {
             projectId: project.id,
+            boardId: activeBoardId,
             type: "stroke",
             x: 0,
             y: 0,
@@ -1704,6 +1816,72 @@ export default function ProjectWhiteboard({
         </div>
       </div>
 
+      {/* BAR SWITCHER MULTI-WHITEBOARD (OTOMATIS UNLOCK SAAT TAHAP SCHEMATIC) */}
+      <div className="bg-neutral-50 border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold inline-flex items-center gap-1">
+            <Layers size={12} /> Papan Proyek:
+          </span>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchBoard("moodboard")}
+            className={`px-3 py-1.5 text-[11px] uppercase tracking-wider border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+              activeBoardId === "moodboard"
+                ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
+                : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+            }`}
+          >
+            <span>01. Mood Images</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded-sm ${
+                activeBoardId === "moodboard"
+                  ? "bg-white/20 text-white"
+                  : "bg-neutral-100 text-neutral-600"
+              }`}
+            >
+              {moodboardCount}
+            </span>
+          </button>
+
+          {schematicUnlocked ? (
+            <button
+              type="button"
+              onClick={() => handleSwitchBoard("render_3d")}
+              className={`px-3 py-1.5 text-[11px] uppercase tracking-wider border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+                activeBoardId === "render_3d"
+                  ? "bg-blue-700 text-white border-blue-700 font-semibold"
+                  : "bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100"
+              }`}
+            >
+              <span>02. 3D Image Concept / Render</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-sm ${
+                  activeBoardId === "render_3d"
+                    ? "bg-white/20 text-white"
+                    : "bg-white text-blue-800"
+                }`}
+              >
+                {render3dCount === 0 ? "Baru" : render3dCount}
+              </span>
+            </button>
+          ) : (
+            <span
+              title="Pindahkan proyek ke Fase 02: Konsep Desain (Schematic) di Papan Kanban agar papan 3D Image Concept otomatis terbuka"
+              className="px-3 py-1.5 text-[10px] uppercase tracking-wider border border-dashed border-neutral-300 bg-neutral-100 text-neutral-400 inline-flex items-center gap-1.5"
+            >
+              <Lock size={11} /> 02. 3D Image Concept (Aktif di Fase Schematic)
+            </span>
+          )}
+        </div>
+
+        <span className="text-[11px] text-neutral-500 hidden md:inline">
+          {activeBoardId === "render_3d"
+            ? "Papan khusus Schematic+: Cover otomatis \"3D IMAGE CONCEPT FOR\" (bisa ganti ke \"IMAGE RENDER FOR\" di tombol Edit Cover)"
+            : "Papan Pra-Desain: Cover otomatis \"MOOD IMAGES FOR\""}
+        </span>
+      </div>
+
       {/* AREA KANVAS UTAMA */}
       <div className="relative flex-1 overflow-hidden">
         {isDraggingExternal && (
@@ -1714,8 +1892,10 @@ export default function ProjectWhiteboard({
                 Lepaskan Foto di Sini
               </p>
               <p className="text-xs text-neutral-500 mt-1">
-                Foto dari galeri PC atau website lain akan langsung masuk ke
-                Whiteboard
+                Foto dari galeri PC atau website lain akan langsung masuk ke{" "}
+                {activeBoardId === "render_3d"
+                  ? "Papan 3D Image Concept"
+                  : "Papan Mood Images"}
               </p>
             </div>
           </div>
@@ -2008,15 +2188,19 @@ export default function ProjectWhiteboard({
                         10 * Math.min(1.6, spec.footerPx / 48)
                       )}px`,
                     }}
-                    className="bg-neutral-900 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
+                    className={`text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1 ${
+                      activeBoardId === "render_3d"
+                        ? "bg-blue-700"
+                        : "bg-neutral-900"
+                    }`}
                   >
-                    COVER OTOMATIS — {spec.label}{" "}
-                    {paperOrientation.toUpperCase()} ({paperWMm} × {paperHMm}{" "}
-                    mm)
+                    COVER {activeBoardId === "render_3d" ? "3D CONCEPT" : "MOODBOARD"} —{" "}
+                    {spec.label} {paperOrientation.toUpperCase()} ({paperWMm} ×{" "}
+                    {paperHMm} mm)
                   </span>
                   <span className="text-[11px] text-neutral-500">
                     Klik &quot;Edit&quot; di sebelah tombol Cover untuk ubah
-                    warna/teks
+                    judul/warna
                   </span>
                 </div>
 
@@ -2224,7 +2408,10 @@ export default function ProjectWhiteboard({
                             }}
                             className="font-semibold text-neutral-900"
                           >
-                            {project.name}
+                            {project.name} —{" "}
+                            {activeBoardId === "render_3d"
+                              ? "3D Image Concept"
+                              : "Mood Images"}
                           </p>
                           <p
                             style={{
@@ -2662,7 +2849,10 @@ export default function ProjectWhiteboard({
           <div className="bg-white border border-neutral-200 w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
             <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
               <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 flex items-center gap-2">
-                <FileText size={16} /> Pengaturan Lembar Cover
+                <FileText size={16} /> Cover —{" "}
+                {activeBoardId === "render_3d"
+                  ? "3D Image Concept"
+                  : "Mood Images"}
               </h4>
               <button
                 type="button"
@@ -2909,7 +3099,11 @@ export default function ProjectWhiteboard({
                   type="text"
                   value={imageCaptionInput}
                   onChange={(e) => setImageCaptionInput(e.target.value)}
-                  placeholder="Contoh: Referensi Fasad — Alternatif B"
+                  placeholder={
+                    activeBoardId === "render_3d"
+                      ? "Contoh: Render Perspektif Fasad — Opsi 01"
+                      : "Contoh: Referensi Material — Opsi A"
+                  }
                   className="w-full px-3 py-2 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
                 />
               </div>
