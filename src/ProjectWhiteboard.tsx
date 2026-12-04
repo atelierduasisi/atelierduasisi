@@ -31,6 +31,13 @@ import {
   Compass,
   RotateCw,
   FlipHorizontal,
+  FlipVertical,
+  Copy,
+  Sliders,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  ChevronUp,
+  ChevronDown,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -46,6 +53,13 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { inferWorkflowPhase } from "./ProjectHubModal";
+import {
+  ArchSymbolId,
+  getSymbolDef,
+  renderSymbolSvgString,
+  ArchSymbolGraphic,
+  SymbolPickerModal,
+} from "./WhiteboardSymbols";
 
 interface ProjectWhiteboardProps {
   project: any;
@@ -61,14 +75,6 @@ type PaperOrientation = "landscape" | "portrait";
 type CoverTextMode = "auto" | "dark" | "light";
 type BoardTabId = "moodboard" | "render_3d";
 type ImageQualityMode = "standard" | "hd" | "original";
-type ArchSymbolId =
-  | "view_arrow"
-  | "flow_arrow"
-  | "north_arrow"
-  | "elevation_tag"
-  | "section_cut"
-  | "detail_callout"
-  | "grid_axis";
 
 interface Point {
   x: number;
@@ -100,7 +106,13 @@ interface BoardItem {
   height?: number;
   rotation?: number;
   flipX?: boolean;
+  flipY?: boolean;
+  opacity?: number;
+  zIndex?: number;
+  fontSize?: number;
   content?: string;
+  text2?: string;
+  text3?: string;
   title?: string;
   color?: string;
   strokeWidth?: number;
@@ -115,7 +127,6 @@ interface BoardItem {
 const GRID_SIZE = 24;
 const PAGE_GAP = 96;
 const ALIGN_THRESHOLD = 8;
-// Default warna Cover: rgb(216, 211, 188) = #d8d3bc
 const DEFAULT_COVER_BG = "#d8d3bc";
 
 const STUDIO_LOGO_URL =
@@ -173,12 +184,54 @@ const PAPER_SIZES: {
     footerPx: number;
   };
 } = {
-  a4: { label: "A4", shortMm: 210, longMm: 297, shortPx: 794, longPx: 1123, footerPx: 48 },
-  a3: { label: "A3", shortMm: 297, longMm: 420, shortPx: 1123, longPx: 1587, footerPx: 56 },
-  a2: { label: "A2", shortMm: 420, longMm: 594, shortPx: 1587, longPx: 2245, footerPx: 72 },
-  a1: { label: "A1", shortMm: 594, longMm: 841, shortPx: 2245, longPx: 3179, footerPx: 96 },
-  f4: { label: "F4", shortMm: 216, longMm: 330, shortPx: 816, longPx: 1247, footerPx: 48 },
-  slide: { label: "16:9 Slide", shortMm: 190.5, longMm: 338.7, shortPx: 720, longPx: 1280, footerPx: 48 },
+  a4: {
+    label: "A4",
+    shortMm: 210,
+    longMm: 297,
+    shortPx: 794,
+    longPx: 1123,
+    footerPx: 48,
+  },
+  a3: {
+    label: "A3",
+    shortMm: 297,
+    longMm: 420,
+    shortPx: 1123,
+    longPx: 1587,
+    footerPx: 56,
+  },
+  a2: {
+    label: "A2",
+    shortMm: 420,
+    longMm: 594,
+    shortPx: 1587,
+    longPx: 2245,
+    footerPx: 72,
+  },
+  a1: {
+    label: "A1",
+    shortMm: 594,
+    longMm: 841,
+    shortPx: 2245,
+    longPx: 3179,
+    footerPx: 96,
+  },
+  f4: {
+    label: "F4",
+    shortMm: 216,
+    longMm: 330,
+    shortPx: 816,
+    longPx: 1247,
+    footerPx: 48,
+  },
+  slide: {
+    label: "16:9 Slide",
+    shortMm: 190.5,
+    longMm: 338.7,
+    shortPx: 720,
+    longPx: 1280,
+    footerPx: 48,
+  },
 };
 
 const STICKY_COLORS = [
@@ -196,393 +249,23 @@ const PEN_COLORS = [
   { hex: "#059669", label: "Hijau ACC" },
 ];
 
-const ARCH_SYMBOL_DEFS: {
-  id: ArchSymbolId;
-  label: string;
-  category: string;
-  defaultW: number;
-  defaultH: number;
-  defaultText: string;
-}[] = [
-  {
-    id: "view_arrow",
-    label: "Arah Pandang / Kamera",
-    category: "Arah",
-    defaultW: 120,
-    defaultH: 72,
-    defaultText: "VIEW 01",
-  },
-  {
-    id: "flow_arrow",
-    label: "Panah Sirkulasi / Akses",
-    category: "Arah",
-    defaultW: 144,
-    defaultH: 64,
-    defaultText: "AKSES",
-  },
-  {
-    id: "north_arrow",
-    label: "Simbol Utara (North)",
-    category: "Arah",
-    defaultW: 72,
-    defaultH: 96,
-    defaultText: "U",
-  },
-  {
-    id: "elevation_tag",
-    label: "Elevasi / Peil Lantai",
-    category: "Elevasi",
-    defaultW: 120,
-    defaultH: 64,
-    defaultText: "±0.00",
-  },
-  {
-    id: "section_cut",
-    label: "Simbol Garis Potongan",
-    category: "Potongan",
-    defaultW: 192,
-    defaultH: 72,
-    defaultText: "A",
-  },
-  {
-    id: "detail_callout",
-    label: "Penanda Detail (Callout)",
-    category: "Detail",
-    defaultW: 96,
-    defaultH: 96,
-    defaultText: "D1",
-  },
-  {
-    id: "grid_axis",
-    label: "Simbol As / Grid",
-    category: "Detail",
-    defaultW: 72,
-    defaultH: 96,
-    defaultText: "1",
-  },
+const QUICK_PRO_COLORS = [
+  "#171717",
+  "#dc2626",
+  "#1d4ed8",
+  "#047857",
+  "#9a3412",
+  "#737373",
+  "#ffffff",
 ];
-
-function getSymbolDef(symId?: string) {
-  return (
-    ARCH_SYMBOL_DEFS.find((s) => s.id === symId) || ARCH_SYMBOL_DEFS[0]
-  );
-}
-
-function renderSymbolSvgString(
-  symId: ArchSymbolId,
-  labelText: string,
-  color: string
-): string {
-  const stroke = escapeHtml(color || "#171717");
-  const txt = escapeHtml(labelText || "");
-
-  if (symId === "view_arrow") {
-    return `<svg viewBox="0 0 120 72" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-      <polygon points="14,18 66,36 14,54" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>
-      <line x1="66" y1="36" x2="106" y2="36" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round"/>
-      <polyline points="98,29 106,36 98,43" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="27" y="40" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial,sans-serif" fill="${stroke}">${txt}</text>
-    </svg>`;
-  }
-
-  if (symId === "flow_arrow") {
-    return `<svg viewBox="0 0 144 64" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-      <line x1="12" y1="38" x2="128" y2="38" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round"/>
-      <polyline points="116,28 128,38 116,48" fill="none" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="70" y="23" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="1.2" font-family="Arial,sans-serif" fill="${stroke}">${txt}</text>
-    </svg>`;
-  }
-
-  if (symId === "north_arrow") {
-    return `<svg viewBox="0 0 72 96" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-      <text x="36" y="18" text-anchor="middle" font-size="14" font-weight="700" font-family="Arial,sans-serif" fill="${stroke}">${txt}</text>
-      <polygon points="36,24 22,76 36,64" fill="${stroke}"/>
-      <polygon points="36,24 50,76 36,64" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
-      <circle cx="36" cy="78" r="3" fill="${stroke}"/>
-    </svg>`;
-  }
-
-  if (symId === "elevation_tag") {
-    return `<svg viewBox="0 0 120 64" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-      <line x1="10" y1="42" x2="110" y2="42" stroke="${stroke}" stroke-width="2.2"/>
-      <polygon points="28,42 16,24 40,24" fill="${stroke}"/>
-      <text x="74" y="34" text-anchor="middle" font-size="13" font-weight="700" font-family="Arial,sans-serif" fill="${stroke}">${txt}</text>
-    </svg>`;
-  }
-
-  if (symId === "section_cut") {
-    return `<svg viewBox="0 0 192 72" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="32" cy="36" r="16" fill="none" stroke="${stroke}" stroke-width="2.2"/>
-      <text x="32" y="41" text-anchor="middle" font-size="13" font-weight="700" font-family="Arial,sans-serif" fill="${stroke}">${txt}</text>
-      <line x1="48" y1="36" x2="164" y2="36" stroke="${stroke}" stroke-width="2.2" stroke-dasharray="10,5,3,5"/>
-      <polygon points="56,36 46,28 46,44" fill="${stroke}"/>
-      <circle cx="164" cy="36" r="5" fill="${stroke}"/>
-    </svg>`;
-  }
-
-  if (symId === "detail_callout") {
-    return `<svg viewBox="0 0 96 96" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="48" cy="48" r="32" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-dasharray="6,4"/>
-      <circle cx="48" cy="48" r="20" fill="none" stroke="${stroke}" stroke-width="1.8"/>
-      <text x="48" y="53" text-anchor="middle" font-size="13" font-weight="700" font-family="Arial,sans-serif" fill="${stroke}">${txt}</text>
-    </svg>`;
-  }
-
-  return `<svg viewBox="0 0 72 96" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-    <circle cx="36" cy="24" r="15" fill="none" stroke="${stroke}" stroke-width="2.2"/>
-    <text x="36" y="29" text-anchor="middle" font-size="12" font-weight="700" font-family="Arial,sans-serif" fill="${stroke}">${txt}</text>
-    <line x1="36" y1="39" x2="36" y2="88" stroke="${stroke}" stroke-width="1.8" stroke-dasharray="8,4,2,4"/>
-  </svg>`;
-}
-
-function ArchSymbolGraphic({
-  symId,
-  labelText,
-  color,
-  flipX,
-}: {
-  symId?: ArchSymbolId;
-  labelText?: string;
-  color?: string;
-  flipX?: boolean;
-}) {
-  const def = getSymbolDef(symId);
-  const stroke = color || "#171717";
-  const txt = labelText || def.defaultText;
-
-  return (
-    <div
-      style={{
-        transform: flipX ? "scaleX(-1)" : undefined,
-      }}
-      className="w-full h-full flex items-center justify-center pointer-events-none"
-    >
-      {def.id === "view_arrow" && (
-        <svg viewBox="0 0 120 72" className="w-full h-full">
-          <polygon
-            points="14,18 66,36 14,54"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="2.4"
-            strokeLinejoin="round"
-          />
-          <line
-            x1="66"
-            y1="36"
-            x2="106"
-            y2="36"
-            stroke={stroke}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <polyline
-            points="98,29 106,36 98,43"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <text
-            x="27"
-            y="40"
-            textAnchor="middle"
-            fontSize="11"
-            fontWeight="700"
-            fill={stroke}
-          >
-            {txt}
-          </text>
-        </svg>
-      )}
-
-      {def.id === "flow_arrow" && (
-        <svg viewBox="0 0 144 64" className="w-full h-full">
-          <line
-            x1="12"
-            y1="38"
-            x2="128"
-            y2="38"
-            stroke={stroke}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-          <polyline
-            points="116,28 128,38 116,48"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <text
-            x="70"
-            y="23"
-            textAnchor="middle"
-            fontSize="11"
-            fontWeight="700"
-            letterSpacing="1.2"
-            fill={stroke}
-          >
-            {txt}
-          </text>
-        </svg>
-      )}
-
-      {def.id === "north_arrow" && (
-        <svg viewBox="0 0 72 96" className="w-full h-full">
-          <text
-            x="36"
-            y="18"
-            textAnchor="middle"
-            fontSize="14"
-            fontWeight="700"
-            fill={stroke}
-          >
-            {txt}
-          </text>
-          <polygon points="36,24 22,76 36,64" fill={stroke} />
-          <polygon
-            points="36,24 50,76 36,64"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="2.2"
-            strokeLinejoin="round"
-          />
-          <circle cx="36" cy="78" r="3" fill={stroke} />
-        </svg>
-      )}
-
-      {def.id === "elevation_tag" && (
-        <svg viewBox="0 0 120 64" className="w-full h-full">
-          <line
-            x1="10"
-            y1="42"
-            x2="110"
-            y2="42"
-            stroke={stroke}
-            strokeWidth="2.2"
-          />
-          <polygon points="28,42 16,24 40,24" fill={stroke} />
-          <text
-            x="74"
-            y="34"
-            textAnchor="middle"
-            fontSize="13"
-            fontWeight="700"
-            fill={stroke}
-          >
-            {txt}
-          </text>
-        </svg>
-      )}
-
-      {def.id === "section_cut" && (
-        <svg viewBox="0 0 192 72" className="w-full h-full">
-          <circle
-            cx="32"
-            cy="36"
-            r="16"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="2.2"
-          />
-          <text
-            x="32"
-            y="41"
-            textAnchor="middle"
-            fontSize="13"
-            fontWeight="700"
-            fill={stroke}
-          >
-            {txt}
-          </text>
-          <line
-            x1="48"
-            y1="36"
-            x2="164"
-            y2="36"
-            stroke={stroke}
-            strokeWidth="2.2"
-            strokeDasharray="10,5,3,5"
-          />
-          <polygon points="56,36 46,28 46,44" fill={stroke} />
-          <circle cx="164" cy="36" r="5" fill={stroke} />
-        </svg>
-      )}
-
-      {def.id === "detail_callout" && (
-        <svg viewBox="0 0 96 96" className="w-full h-full">
-          <circle
-            cx="48"
-            cy="48"
-            r="32"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="2.2"
-            strokeDasharray="6,4"
-          />
-          <circle
-            cx="48"
-            cy="48"
-            r="20"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="1.8"
-          />
-          <text
-            x="48"
-            y="53"
-            textAnchor="middle"
-            fontSize="13"
-            fontWeight="700"
-            fill={stroke}
-          >
-            {txt}
-          </text>
-        </svg>
-      )}
-
-      {def.id === "grid_axis" && (
-        <svg viewBox="0 0 72 96" className="w-full h-full">
-          <circle
-            cx="36"
-            cy="24"
-            r="15"
-            fill="none"
-            stroke={stroke}
-            strokeWidth="2.2"
-          />
-          <text
-            x="36"
-            y="29"
-            textAnchor="middle"
-            fontSize="12"
-            fontWeight="700"
-            fill={stroke}
-          >
-            {txt}
-          </text>
-          <line
-            x1="36"
-            y1="39"
-            x2="36"
-            y2="88"
-            stroke={stroke}
-            strokeWidth="1.8"
-            strokeDasharray="8,4,2,4"
-          />
-        </svg>
-      )}
-    </div>
-  );
-}
 
 function formatTodayDDMMYYYY(): string {
   const d = new Date();
   const day = d.getDate();
   const month = d.getMonth() + 1;
-  return `${day < 10 ? "0" + day : day}-${month < 10 ? "0" + month : month}-${d.getFullYear()}`;
+  return `${day < 10 ? "0" + day : day}-${
+    month < 10 ? "0" + month : month
+  }-${d.getFullYear()}`;
 }
 
 function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
@@ -590,7 +273,13 @@ function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
   if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean.toLowerCase();
   if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
     return (
-      "#" + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]
+      "#" +
+      clean[1] +
+      clean[1] +
+      clean[2] +
+      clean[2] +
+      clean[3] +
+      clean[3]
     ).toLowerCase();
   }
   const rgbMatch = clean.match(
@@ -623,16 +312,20 @@ function isLightHexColor(hex: string): boolean {
 function convertDriveLink(rawUrl: string): string {
   const url = rawUrl.trim();
   const matchD = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (matchD && matchD[1]) return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
+  if (matchD && matchD[1])
+    return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
   const matchId = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (matchId && matchId[1]) return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
+  if (matchId && matchId[1])
+    return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
   return url;
 }
 
 function pointsToSvgPath(points: Point[]): string {
   if (!points || points.length === 0) return "";
   if (points.length === 1) {
-    return `M ${points[0].x} ${points[0].y} L ${points[0].x + 0.1} ${points[0].y + 0.1}`;
+    return `M ${points[0].x} ${points[0].y} L ${points[0].x + 0.1} ${
+      points[0].y + 0.1
+    }`;
   }
   let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
   for (let i = 1; i < points.length; i++) {
@@ -756,7 +449,6 @@ function processImageWithQuality(
   });
 }
 
-// Hitung posisi snap rata tengah / tepi terhadap item lain di papan
 function computeSmartAlignment(
   movingId: string,
   rawX: number,
@@ -796,34 +488,44 @@ function computeSmartAlignment(
     const oCenterY = o.y + oh / 2;
     const oBottom = o.y + oh;
 
-    // Kandidat sejajar vertikal (garis X)
-    const xCandidates: { diff: number; nextX: number; gPos: number }[] = [
+    const xCandidates = [
       { diff: Math.abs(mLeft - oLeft), nextX: oLeft, gPos: oLeft },
-      { diff: Math.abs(mCenterX - oCenterX), nextX: oCenterX - w / 2, gPos: oCenterX },
+      {
+        diff: Math.abs(mCenterX - oCenterX),
+        nextX: oCenterX - w / 2,
+        gPos: oCenterX,
+      },
       { diff: Math.abs(mRight - oRight), nextX: oRight - w, gPos: oRight },
       { diff: Math.abs(mLeft - oRight), nextX: oRight, gPos: oRight },
       { diff: Math.abs(mRight - oLeft), nextX: oLeft - w, gPos: oLeft },
     ];
-
     for (let c = 0; c < xCandidates.length; c++) {
-      if (xCandidates[c].diff <= ALIGN_THRESHOLD && xCandidates[c].diff < bestDx) {
+      if (
+        xCandidates[c].diff <= ALIGN_THRESHOLD &&
+        xCandidates[c].diff < bestDx
+      ) {
         bestDx = xCandidates[c].diff;
         snapX = xCandidates[c].nextX;
         guideXPos = xCandidates[c].gPos;
       }
     }
 
-    // Kandidat sejajar horizontal (garis Y)
-    const yCandidates: { diff: number; nextY: number; gPos: number }[] = [
+    const yCandidates = [
       { diff: Math.abs(mTop - oTop), nextY: oTop, gPos: oTop },
-      { diff: Math.abs(mCenterY - oCenterY), nextY: oCenterY - h / 2, gPos: oCenterY },
+      {
+        diff: Math.abs(mCenterY - oCenterY),
+        nextY: oCenterY - h / 2,
+        gPos: oCenterY,
+      },
       { diff: Math.abs(mBottom - oBottom), nextY: oBottom - h, gPos: oBottom },
       { diff: Math.abs(mTop - oBottom), nextY: oBottom, gPos: oBottom },
       { diff: Math.abs(mBottom - oTop), nextY: oTop - h, gPos: oTop },
     ];
-
     for (let r = 0; r < yCandidates.length; r++) {
-      if (yCandidates[r].diff <= ALIGN_THRESHOLD && yCandidates[r].diff < bestDy) {
+      if (
+        yCandidates[r].diff <= ALIGN_THRESHOLD &&
+        yCandidates[r].diff < bestDy
+      ) {
         bestDy = yCandidates[r].diff;
         snapY = yCandidates[r].nextY;
         guideYPos = yCandidates[r].gPos;
@@ -865,6 +567,7 @@ export default function ProjectWhiteboard({
   const [zoom, setZoom] = useState<number>(0.65);
   const [tool, setTool] = useState<ToolType>("select");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showInspector, setShowInspector] = useState<boolean>(true);
 
   const [imageQuality, setImageQuality] = useState<ImageQualityMode>("hd");
   const [smartAlignEnabled, setSmartAlignEnabled] = useState<boolean>(true);
@@ -881,7 +584,7 @@ export default function ProjectWhiteboard({
   const [showPrintArea, setShowPrintArea] = useState<boolean>(true);
   const [includeStudioFooter, setIncludeStudioFooter] = useState<boolean>(true);
 
-  // Pengaturan Cover Otomatis per Board
+  // Cover per Board
   const [includeCoverPage, setIncludeCoverPage] = useState<boolean>(true);
   const [coverSubtitle, setCoverSubtitle] = useState<string>(
     getDefaultCoverSubtitle(schematicUnlocked ? "render_3d" : "moodboard")
@@ -903,11 +606,7 @@ export default function ProjectWhiteboard({
     useState<boolean>(false);
   const [showCoverModal, setShowCoverModal] = useState<boolean>(false);
 
-  // Picker Simbol Gambar Kerja (Layout SKP Style)
   const [showSymbolModal, setShowSymbolModal] = useState<boolean>(false);
-  const [symbolLabelInput, setSymbolLabelInput] = useState<string>("");
-  const [symbolColorInput, setSymbolColorInput] = useState<string>("#171717");
-
   const [cropTargetItem, setCropTargetItem] = useState<BoardItem | null>(null);
   const [isDraggingExternal, setIsDraggingExternal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -991,11 +690,21 @@ export default function ProjectWhiteboard({
       : !item.boardId || item.boardId === "moodboard"
   );
 
+  const getMergedItem = (item: BoardItem): BoardItem =>
+    localOverrides[item.id] ? { ...item, ...localOverrides[item.id] } : item;
+
+  const selectedRawItem = selectedId
+    ? items.find((i) => i.id === selectedId) || null
+    : null;
+  const selectedItem = selectedRawItem ? getMergedItem(selectedRawItem) : null;
+
   const spec = PAPER_SIZES[paperSize];
   const paperW = paperOrientation === "landscape" ? spec.longPx : spec.shortPx;
   const paperH = paperOrientation === "landscape" ? spec.shortPx : spec.longPx;
-  const paperWMm = paperOrientation === "landscape" ? spec.longMm : spec.shortMm;
-  const paperHMm = paperOrientation === "landscape" ? spec.shortMm : spec.longMm;
+  const paperWMm =
+    paperOrientation === "landscape" ? spec.longMm : spec.shortMm;
+  const paperHMm =
+    paperOrientation === "landscape" ? spec.shortMm : spec.longMm;
   const footerHeightPx = includeStudioFooter ? spec.footerPx : 0;
   const pageStride = Math.ceil((paperW + PAGE_GAP) / GRID_SIZE) * GRID_SIZE;
   const coverScale = Math.min(paperW, paperH) / 794;
@@ -1108,7 +817,10 @@ export default function ProjectWhiteboard({
             setCoverDate(data.coverDate);
           }
           if (typeof data.coverBgColor === "string" && data.coverBgColor) {
-            const norm = normalizeColorToHex(data.coverBgColor, DEFAULT_COVER_BG);
+            const norm = normalizeColorToHex(
+              data.coverBgColor,
+              DEFAULT_COVER_BG
+            );
             setHasProjectCustomCoverBg(true);
             setCoverBgColor(norm);
             setCoverBgInput(norm);
@@ -1188,7 +900,7 @@ export default function ProjectWhiteboard({
   ) => {
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const availW = Math.max(280, rect.width - 130);
+    const availW = Math.max(280, rect.width - 140);
     const availH = Math.max(220, rect.height - 135);
     const fitZoom = Math.min(
       1.1,
@@ -1200,7 +912,9 @@ export default function ProjectWhiteboard({
     setZoom(roundedZoom);
     setPan({
       x: Math.round(
-        (rect.width - customPaperW * roundedZoom) / 2 + 24 - pageLeft * roundedZoom
+        (rect.width - customPaperW * roundedZoom) / 2 +
+          24 -
+          pageLeft * roundedZoom
       ),
       y: Math.round((rect.height - customPaperH * roundedZoom) / 2),
     });
@@ -1347,8 +1061,19 @@ export default function ProjectWhiteboard({
     const jitter = Math.floor(Math.random() * 2) * GRID_SIZE;
     return {
       x: snapVal((rect.width / 2 - curPan.x) / curZoom - 160 + jitter, curSnap),
-      y: snapVal((rect.height / 2 - curPan.y) / curZoom - 110 + jitter, curSnap),
+      y: snapVal(
+        (rect.height / 2 - curPan.y) / curZoom - 110 + jitter,
+        curSnap
+      ),
     };
+  };
+
+  const getNextTopZIndex = (): number => {
+    let maxZ = 10;
+    items.forEach((it) => {
+      if (typeof it.zIndex === "number" && it.zIndex > maxZ) maxZ = it.zIndex;
+    });
+    return maxZ + 1;
   };
 
   const saveImageToBoard = async (
@@ -1367,10 +1092,12 @@ export default function ProjectWhiteboard({
       y: snapVal(pos.y, curSnap),
       width: snapVal(width, curSnap),
       height: snapVal(height, curSnap),
+      rotation: 0,
+      opacity: 1,
+      zIndex: getNextTopZIndex(),
       content: srcUrl,
       title:
-        title ||
-        (curBoard === "render_3d" ? "3D Image Concept" : "Referensi"),
+        title || (curBoard === "render_3d" ? "3D Image Concept" : "Referensi"),
       crop: null,
       locked: false,
       authorName: senderName,
@@ -1423,13 +1150,174 @@ export default function ProjectWhiteboard({
     if (successCount > 0) {
       showToast(
         anyAutoScaled
-          ? `${successCount} foto ditempel dalam HD (file asli melebihi batas ukuran database)`
+          ? `${successCount} foto ditempel dalam HD (file asli melebihi batas database)`
           : `${successCount} foto (${qLabel}) ditempel tanpa bingkai!`
       );
     } else {
       alert("Gagal memproses foto. Pastikan formatnya JPG, PNG, atau WEBP.");
     }
   };
+
+  const handleUpdateItemField = async (
+    id: string,
+    patch: Partial<BoardItem>
+  ) => {
+    setAllProjectItems((prev) =>
+      prev.map((it) => (it.id === id ? { ...it, ...patch } : it))
+    );
+    try {
+      await updateDoc(doc(db, "project_whiteboards", id), patch as any);
+    } catch (err) {
+      console.error("Gagal memperbarui item whiteboard:", err);
+    }
+  };
+
+  const handleDeleteItem = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, "project_whiteboards", id));
+      if (selectedId === id) setSelectedId(null);
+    } catch (err) {
+      console.error("Gagal menghapus item whiteboard:", err);
+    }
+  };
+
+  const handleDuplicateItem = async (item: BoardItem) => {
+    const clone: any = { ...item };
+    delete clone.id;
+    clone.x = Math.round((item.x || 0) + 24);
+    clone.y = Math.round((item.y || 0) + 24);
+    clone.locked = false;
+    clone.zIndex = getNextTopZIndex();
+    clone.createdAtMs = Date.now();
+    clone.createdAt = serverTimestamp();
+    try {
+      const ref = await addDoc(collection(db, "project_whiteboards"), clone);
+      setSelectedId(ref.id);
+      showToast("Item berhasil diduplikat!");
+    } catch (err) {
+      console.error("Gagal duplikat item:", err);
+    }
+  };
+
+  const handleLayerOrder = async (
+    item: BoardItem,
+    mode: "front" | "back" | "up" | "down"
+  ) => {
+    const zValues = items
+      .filter((i) => i.type !== "stroke")
+      .map((i) => (typeof i.zIndex === "number" ? i.zIndex : 10));
+    const maxZ = zValues.length > 0 ? Math.max.apply(null, zValues) : 10;
+    const minZ = zValues.length > 0 ? Math.min.apply(null, zValues) : 10;
+    const curZ = typeof item.zIndex === "number" ? item.zIndex : 10;
+
+    let nextZ = curZ;
+    if (mode === "front") nextZ = maxZ + 1;
+    else if (mode === "back") nextZ = Math.max(1, minZ - 1);
+    else if (mode === "up") nextZ = curZ + 1;
+    else if (mode === "down") nextZ = Math.max(1, curZ - 1);
+
+    await handleUpdateItemField(item.id, { zIndex: nextZ });
+  };
+
+  const handleAlignItemToSheet = async (
+    item: BoardItem,
+    align: "left" | "centerX" | "right" | "top" | "centerY" | "bottom"
+  ) => {
+    if (item.locked) return;
+    const w = item.width || 240;
+    const h = item.height || 160;
+    const centerX = item.x + w / 2;
+    let pIdx = Math.floor((centerX + PAGE_GAP / 2) / pageStride);
+    if (includeCoverPage && centerX < -PAGE_GAP / 2) {
+      pIdx = -1;
+    } else {
+      pIdx = Math.max(0, Math.min(pageCount - 1, pIdx));
+    }
+    const pageLeft = pIdx * pageStride;
+    const usableH = pIdx === -1 ? paperH : paperH - footerHeightPx;
+    const pad = 24;
+
+    if (align === "left") {
+      await handleUpdateItemField(item.id, { x: pageLeft + pad });
+    } else if (align === "centerX") {
+      await handleUpdateItemField(item.id, {
+        x: Math.round(pageLeft + (paperW - w) / 2),
+      });
+    } else if (align === "right") {
+      await handleUpdateItemField(item.id, { x: pageLeft + paperW - w - pad });
+    } else if (align === "top") {
+      await handleUpdateItemField(item.id, { y: pad });
+    } else if (align === "centerY") {
+      await handleUpdateItemField(item.id, {
+        y: Math.round((usableH - h) / 2),
+      });
+    } else if (align === "bottom") {
+      await handleUpdateItemField(item.id, {
+        y: Math.max(pad, usableH - h - pad),
+      });
+    }
+  };
+
+  // Keyboard Shortcuts Pro (Arrow Nudge, Ctrl+D Duplicate, Delete, Esc)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      const isTyping =
+        activeEl &&
+        (activeEl.tagName === "INPUT" ||
+          activeEl.tagName === "TEXTAREA" ||
+          (activeEl as HTMLElement).isContentEditable);
+      if (isTyping || cropTargetItem || showCoverModal || showSymbolModal)
+        return;
+
+      if (e.key === "Escape") {
+        setSelectedId(null);
+        return;
+      }
+
+      if (!selectedItem) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        void handleDuplicateItem(selectedItem);
+        return;
+      }
+
+      if (selectedItem.locked) return;
+
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        void handleDeleteItem(selectedItem.id);
+        return;
+      }
+
+      const step = e.shiftKey ? 12 : 2;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        void handleUpdateItemField(selectedItem.id, {
+          x: selectedItem.x - step,
+        });
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        void handleUpdateItemField(selectedItem.id, {
+          x: selectedItem.x + step,
+        });
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        void handleUpdateItemField(selectedItem.id, {
+          y: selectedItem.y - step,
+        });
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        void handleUpdateItemField(selectedItem.id, {
+          y: selectedItem.y + step,
+        });
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedItem, cropTargetItem, showCoverModal, showSymbolModal]);
 
   // Copy-Paste foto langsung (Ctrl+V)
   useEffect(() => {
@@ -1560,7 +1448,11 @@ export default function ProjectWhiteboard({
       ""
     ).trim();
     if (uriData && /^https?:\/\//i.test(uriData)) {
-      await saveImageToBoard(convertDriveLink(uriData), "Referensi Web", dropPos);
+      await saveImageToBoard(
+        convertDriveLink(uriData),
+        "Referensi Web",
+        dropPos
+      );
       showToast("Foto dari link web berhasil ditempel!");
     }
   };
@@ -1584,7 +1476,10 @@ export default function ProjectWhiteboard({
       const centerX = photo.x + (photo.width || 360) / 2;
       const idx = Math.max(
         0,
-        Math.min(pageCount - 1, Math.floor((centerX + PAGE_GAP / 2) / pageStride))
+        Math.min(
+          pageCount - 1,
+          Math.floor((centerX + PAGE_GAP / 2) / pageStride)
+        )
       );
       buckets[idx].push(photo);
     });
@@ -1610,10 +1505,7 @@ export default function ProjectWhiteboard({
         Math.floor((usableW - gap * (cols - 1)) / cols)
       );
       const maxCellH = Math.floor((usableH - gap * (rows - 1)) / rows);
-      const cellH = Math.max(
-        144,
-        Math.min(Math.round(cellW * 0.78), maxCellH)
-      );
+      const cellH = Math.max(144, Math.min(Math.round(cellW * 0.78), maxCellH));
       const pageOriginX = pageIdx * pageStride;
 
       pagePhotos.forEach((photo, idx) => {
@@ -1637,16 +1529,18 @@ export default function ProjectWhiteboard({
     }
   };
 
-  // Export Cover + Multi-Lembar Kerja board aktif ke PDF
+  // Export Cover + Multi-Lembar Kerja ke PDF (termasuk urutan zIndex, opacity, rotasi, simbol)
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
-    const cardsList = items.filter(
-      (i) =>
-        i.type === "sticky" ||
-        i.type === "image" ||
-        i.type === "text" ||
-        i.type === "symbol"
-    );
+    const cardsList = items
+      .filter(
+        (i) =>
+          i.type === "sticky" ||
+          i.type === "image" ||
+          i.type === "text" ||
+          i.type === "symbol"
+      )
+      .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
     const strokesList = items.filter((i) => i.type === "stroke");
 
     const pctX = (x: number) => ((x / paperW) * 100).toFixed(4) + "%";
@@ -1694,7 +1588,7 @@ export default function ProjectWhiteboard({
             f.x - pageLeft
           )};top:${pctY(f.y)};width:${pctW(w)};height:${pctH(
             h
-          )};background:rgba(255,255,255,0.65);border:1px dashed #c4c4c4;box-sizing:border-box;overflow:hidden;z-index:10;"><div style="padding:4px 8px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#525252;">${escapeHtml(
+          )};background:rgba(255,255,255,0.65);border:1px dashed #c4c4c4;box-sizing:border-box;overflow:hidden;z-index:5;"><div style="padding:4px 8px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#525252;">${escapeHtml(
             f.title || "Area Zona"
           )}</div></div>`;
         })
@@ -1708,25 +1602,32 @@ export default function ProjectWhiteboard({
             c.x + w > pageLeft && c.x < pageRight && c.y + h > 0 && c.y < paperH
           );
         })
-        .map((c) => {
+        .map((c, idx) => {
           const relX = c.x - pageLeft;
+          const zIdx = 15 + idx;
+          const op = typeof c.opacity === "number" ? c.opacity : 1;
+          const rot = c.rotation || 0;
+          const sx = c.flipX ? -1 : 1;
+          const sy = c.flipY ? -1 : 1;
+          const tf = `rotate(${rot}deg) scale(${sx}, ${sy})`;
 
           if (c.type === "symbol") {
             const def = getSymbolDef(c.symbolId);
             const w = c.width || def.defaultW;
             const h = c.height || def.defaultH;
-            const rot = c.rotation || 0;
-            const sx = c.flipX ? -1 : 1;
             const svgStr = renderSymbolSvgString(
               def.id,
-              c.content || def.defaultText,
-              c.color || "#171717"
+              c.content !== undefined ? c.content : def.defaultText,
+              c.text2 !== undefined ? c.text2 : def.defaultText2 || "",
+              c.text3 !== undefined ? c.text3 : def.defaultText3 || "",
+              c.color || "#171717",
+              c.strokeWidth || 2
             );
             return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
               c.y
             )};width:${pctW(w)};height:${pctH(
               h
-            )};display:flex;align-items:center;justify-content:center;transform:rotate(${rot}deg) scaleX(${sx});z-index:25;">${svgStr}</div>`;
+            )};opacity:${op};display:flex;align-items:center;justify-content:center;transform:${tf};z-index:${zIdx};">${svgStr}</div>`;
           }
 
           if (c.type === "image") {
@@ -1749,12 +1650,15 @@ export default function ProjectWhiteboard({
                 3
               )}%;overflow:hidden;"><img src="${escapeHtml(
                 c.content || ""
-              )}" style="position:absolute;width:${((100 / crop.w) * 100).toFixed(
-                3
-              )}%;height:${((100 / crop.h) * 100).toFixed(3)}%;left:${(
-                (-crop.x / crop.w) *
+              )}" style="position:absolute;width:${(
+                (100 / crop.w) *
                 100
-              ).toFixed(3)}%;top:${((-crop.y / crop.h) * 100).toFixed(
+              ).toFixed(3)}%;height:${((100 / crop.h) * 100).toFixed(
+                3
+              )}%;left:${((-crop.x / crop.w) * 100).toFixed(3)}%;top:${(
+                (-crop.y / crop.h) *
+                100
+              ).toFixed(
                 3
               )}%;max-width:none;max-height:none;display:block;" /></div>`;
             }
@@ -1762,8 +1666,9 @@ export default function ProjectWhiteboard({
               c.y
             )};width:${pctW(w)};height:${pctH(
               h
-            )};background:transparent;border:none;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;z-index:20;">${imgInnerHtml}</div>`;
+            )};opacity:${op};transform:${tf};background:transparent;border:none;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;z-index:${zIdx};">${imgInnerHtml}</div>`;
           }
+
           if (c.type === "sticky") {
             const w = c.width || 216;
             const h = c.height || 168;
@@ -1771,25 +1676,31 @@ export default function ProjectWhiteboard({
               STICKY_COLORS.find((p) => p.id === c.color) || STICKY_COLORS[0];
             return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
               c.y
-            )};width:${pctW(w)};height:${pctH(h)};background:${
+            )};width:${pctW(w)};height:${pctH(
+              h
+            )};opacity:${op};transform:rotate(${rot}deg);background:${
               pal.bg
             };border:1.5px solid ${
               pal.border
-            };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;z-index:20;"><div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;color:#404040;">${escapeHtml(
+            };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;z-index:${zIdx};"><div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;color:#404040;">${escapeHtml(
               c.authorName || "Tim"
             )}</div><div style="padding:7px 9px;font-size:11px;line-height:1.45;color:#171717;white-space:pre-wrap;word-break:break-word;">${escapeHtml(
               c.content || ""
             )}</div></div>`;
           }
+
+          const fSize = c.fontSize || 18;
           return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
             c.y
-          )};padding:2px 6px;font-size:17px;font-weight:700;color:#171717;white-space:nowrap;z-index:20;">${escapeHtml(
+          )};opacity:${op};transform:rotate(${rot}deg);padding:2px 6px;font-size:${fSize}px;font-weight:700;color:${escapeHtml(
+            c.color || "#171717"
+          )};white-space:nowrap;z-index:${zIdx};">${escapeHtml(
             c.content || ""
           )}</div>`;
         })
         .join("");
 
-      return `${pageFramesHtml}${pageCardsHtml}<svg viewBox="${pageLeft} 0 ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;">${strokesHtml}</svg>`;
+      return `${pageFramesHtml}${pageCardsHtml}<svg viewBox="${pageLeft} 0 ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:900;">${strokesHtml}</svg>`;
     };
 
     const sheetsHtml: string[] = [];
@@ -1856,7 +1767,7 @@ export default function ProjectWhiteboard({
             footerHeightPx
           )};background:#ffffff;border-top:1.5px solid #171717;padding:0 ${Math.round(
             18 * footerScale
-          )}px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;z-index:40;"><div style="display:flex;align-items:center;gap:${Math.round(
+          )}px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;z-index:950;"><div style="display:flex;align-items:center;gap:${Math.round(
             10 * footerScale
           )}px;"><img src="${STUDIO_LOGO_URL}" style="height:${Math.round(
             26 * footerScale
@@ -1900,7 +1811,9 @@ export default function ProjectWhiteboard({
 
     const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8" /><title>${pdfFilePrefix}_${escapeHtml(
       project.name
-    )}_${spec.label}</title><style>@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${boardLabelFooter}) — ${labelSheetInfo} (${
+    )}_${
+      spec.label
+    }</title><style>@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${boardLabelFooter}) — ${labelSheetInfo} (${
       spec.label
     } ${paperOrientation.toUpperCase()} — ${paperWMm} × ${paperHMm} mm)</strong> — Aktifkan <em>Background graphics</em> saat Simpan PDF.</div><button onclick="window.print()">Cetak / Simpan PDF</button></div>${sheetsHtml.join(
       ""
@@ -1908,7 +1821,9 @@ export default function ProjectWhiteboard({
 
     const win = window.open("", "_blank");
     if (!win)
-      return alert("Izinkan pop-up browser agar pratinjau Export PDF bisa terbuka.");
+      return alert(
+        "Izinkan pop-up browser agar pratinjau Export PDF bisa terbuka."
+      );
     win.document.open();
     win.document.write(html);
     win.document.close();
@@ -1925,6 +1840,9 @@ export default function ProjectWhiteboard({
         y: snapVal(pos.y),
         width: 216,
         height: 168,
+        rotation: 0,
+        opacity: 1,
+        zIndex: getNextTopZIndex(),
         color: colorId,
         content: "",
         locked: false,
@@ -1951,6 +1869,11 @@ export default function ProjectWhiteboard({
         y: snapVal(pos.y),
         width: 264,
         height: 48,
+        rotation: 0,
+        opacity: 1,
+        fontSize: 20,
+        color: "#171717",
+        zIndex: getNextTopZIndex(),
         content: "Judul / Catatan",
         locked: false,
         authorName: senderName,
@@ -1976,6 +1899,7 @@ export default function ProjectWhiteboard({
         y: snapVal(pos.y - 72),
         width: 504,
         height: 360,
+        zIndex: 5,
         title:
           activeBoardId === "render_3d"
             ? "Area 3D Image / Render"
@@ -1993,13 +1917,15 @@ export default function ProjectWhiteboard({
     }
   };
 
-  const handleInsertArchSymbol = async (symId: ArchSymbolId) => {
+  const handleInsertArchSymbol = async (
+    symId: ArchSymbolId,
+    text1: string,
+    text2: string,
+    text3: string,
+    color: string
+  ) => {
     const def = getSymbolDef(symId);
     const pos = getViewportCenterWorld();
-    const labelToSave = (symbolLabelInput.trim() || def.defaultText).slice(
-      0,
-      16
-    );
     try {
       const docRef = await addDoc(collection(db, "project_whiteboards"), {
         projectId: project.id,
@@ -2012,8 +1938,14 @@ export default function ProjectWhiteboard({
         height: def.defaultH,
         rotation: 0,
         flipX: false,
-        content: labelToSave,
-        color: symbolColorInput || "#171717",
+        flipY: false,
+        opacity: 1,
+        strokeWidth: 2,
+        zIndex: getNextTopZIndex(),
+        content: text1,
+        text2,
+        text3,
+        color: color || "#171717",
         locked: false,
         authorName: senderName,
         authorEmail: (currentUser?.email || "").toLowerCase(),
@@ -2021,10 +1953,12 @@ export default function ProjectWhiteboard({
         createdAt: serverTimestamp(),
       });
       setShowSymbolModal(false);
-      setSymbolLabelInput("");
       setTool("select");
       setSelectedId(docRef.id);
-      showToast(`Simbol "${def.label}" ditambahkan!`);
+      setShowInspector(true);
+      showToast(
+        `Simbol "${def.label}" ditempel — edit teks & warna di panel kanan.`
+      );
     } catch (err) {
       console.error("Gagal menambahkan simbol gambar kerja:", err);
     }
@@ -2046,26 +1980,6 @@ export default function ProjectWhiteboard({
       showToast("Foto berhasil ditambahkan!");
     } catch (err) {
       console.error("Gagal menambah gambar:", err);
-    }
-  };
-
-  const handleUpdateItemField = async (id: string, patch: Partial<BoardItem>) => {
-    setAllProjectItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, ...patch } : it))
-    );
-    try {
-      await updateDoc(doc(db, "project_whiteboards", id), patch as any);
-    } catch (err) {
-      console.error("Gagal memperbarui item whiteboard:", err);
-    }
-  };
-
-  const handleDeleteItem = async (id: string) => {
-    try {
-      await deleteDoc(doc(db, "project_whiteboards", id));
-      if (selectedId === id) setSelectedId(null);
-    } catch (err) {
-      console.error("Gagal menghapus item whiteboard:", err);
     }
   };
 
@@ -2098,7 +2012,9 @@ export default function ProjectWhiteboard({
     if (typeof nextHeight === "number") patch.height = snapVal(nextHeight);
     await handleUpdateItemField(cropTargetItem.id, patch);
     setCropTargetItem(null);
-    showToast(crop ? "Foto berhasil di-crop!" : "Crop foto dikembalikan penuh.");
+    showToast(
+      crop ? "Foto berhasil di-crop!" : "Crop foto dikembalikan penuh."
+    );
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2133,8 +2049,10 @@ export default function ProjectWhiteboard({
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isPanning && panStartRef.current) {
       setPan({
-        x: panStartRef.current.origX + (e.clientX - panStartRef.current.clientX),
-        y: panStartRef.current.origY + (e.clientY - panStartRef.current.clientY),
+        x:
+          panStartRef.current.origX + (e.clientX - panStartRef.current.clientX),
+        y:
+          panStartRef.current.origY + (e.clientY - panStartRef.current.clientY),
       });
       return;
     }
@@ -2192,8 +2110,8 @@ export default function ProjectWhiteboard({
         ...prev,
         [resizeState.id]: {
           ...prev[resizeState.id],
-          width: Math.max(48, snapVal(resizeState.origW + dx)),
-          height: Math.max(48, snapVal(resizeState.origH + dy)),
+          width: Math.max(36, snapVal(resizeState.origW + dx)),
+          height: Math.max(36, snapVal(resizeState.origH + dy)),
         },
       }));
     }
@@ -2270,16 +2188,16 @@ export default function ProjectWhiteboard({
   };
 
   const frames = items.filter((i) => i.type === "frame");
-  const cards = items.filter(
-    (i) =>
-      i.type === "sticky" ||
-      i.type === "image" ||
-      i.type === "text" ||
-      i.type === "symbol"
-  );
+  const cards = items
+    .filter(
+      (i) =>
+        i.type === "sticky" ||
+        i.type === "image" ||
+        i.type === "text" ||
+        i.type === "symbol"
+    )
+    .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
   const strokes = items.filter((i) => i.type === "stroke");
-  const getMergedItem = (item: BoardItem): BoardItem =>
-    localOverrides[item.id] ? { ...item, ...localOverrides[item.id] } : item;
   const isDrawingOrPanningMode = tool === "pen" || tool === "pan";
 
   const pageIndices: number[] = [];
@@ -2313,7 +2231,7 @@ export default function ProjectWhiteboard({
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-                Whiteboard
+                Whiteboard Pro
               </span>
               <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 border border-neutral-200 text-neutral-600 hidden sm:inline">
                 {project.status} ({project.progress}%)
@@ -2331,7 +2249,7 @@ export default function ProjectWhiteboard({
             onChange={(e) =>
               setImageQuality(e.target.value as ImageQualityMode)
             }
-            title="Pilih kualitas / resolusi foto yang di-upload atau di-paste"
+            title="Pilih kualitas foto saat upload"
             className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 font-medium cursor-pointer"
           >
             <option value="hd">Foto: HD</option>
@@ -2342,7 +2260,6 @@ export default function ProjectWhiteboard({
           <button
             type="button"
             onClick={() => setSmartAlignEnabled(!smartAlignEnabled)}
-            title="Garis panduan otomatis rata tengah & rata samping saat menggeser item"
             className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
               smartAlignEnabled
                 ? "bg-sky-700 text-white border-sky-700 font-semibold"
@@ -2352,12 +2269,10 @@ export default function ProjectWhiteboard({
             Rata Otomatis
           </button>
 
-          {/* Toggle Cover + Edit Cover & Warna */}
           <div className="flex items-center border border-neutral-300 bg-white">
             <button
               type="button"
               onClick={handleToggleCover}
-              title="Aktifkan / Nonaktifkan lembar Cover otomatis"
               className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer ${
                 includeCoverPage
                   ? "bg-neutral-900 text-white font-semibold"
@@ -2369,7 +2284,6 @@ export default function ProjectWhiteboard({
             <button
               type="button"
               onClick={() => setShowCoverModal(true)}
-              title="Edit teks, tanggal & warna background Cover"
               className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-neutral-700 hover:bg-neutral-100 border-l border-neutral-300 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span
@@ -2397,22 +2311,22 @@ export default function ProjectWhiteboard({
             onClick={handleAutoArrangePhotosGrid}
             className="px-2.5 py-1.5 text-[10px] uppercase tracking-wider border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 inline-flex items-center gap-1 cursor-pointer"
           >
-            <LayoutGrid size={13} /> Rapikan Grid
+            <LayoutGrid size={13} /> Grid
           </button>
-
-          <div className="h-5 w-px bg-neutral-200 mx-0.5 hidden sm:block" />
 
           <select
             value={paperSize}
-            onChange={(e) => handleChangePaperSize(e.target.value as PaperSizeId)}
+            onChange={(e) =>
+              handleChangePaperSize(e.target.value as PaperSizeId)
+            }
             className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 cursor-pointer"
           >
-            <option value="a4">Kertas: A4</option>
-            <option value="a3">Kertas: A3</option>
-            <option value="a2">Kertas: A2</option>
-            <option value="a1">Kertas: A1</option>
-            <option value="f4">Kertas: F4</option>
-            <option value="slide">16:9 Slide</option>
+            <option value="a4">A4</option>
+            <option value="a3">A3</option>
+            <option value="a2">A2</option>
+            <option value="a1">A1</option>
+            <option value="f4">F4</option>
+            <option value="slide">16:9</option>
           </select>
 
           <select
@@ -2456,7 +2370,20 @@ export default function ProjectWhiteboard({
                 : "bg-white text-neutral-500 border-neutral-300"
             }`}
           >
-            {showPrintArea ? <Eye size={13} /> : <EyeOff size={13} />} Garis
+            {showPrintArea ? <Eye size={13} /> : <EyeOff size={13} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowInspector(!showInspector)}
+            title="Tampilkan / Sembunyikan Panel Properti Kanan (CorelDRAW Style)"
+            className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+              showInspector
+                ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
+                : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+            }`}
+          >
+            <Sliders size={12} /> Properti
           </button>
 
           <button
@@ -2464,10 +2391,10 @@ export default function ProjectWhiteboard({
             onClick={handleExportPDF}
             className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Printer size={13} /> Export PDF ({totalPdfSheets})
+            <Printer size={13} /> PDF ({totalPdfSheets})
           </button>
 
-          <div className="flex items-center border border-neutral-200 bg-neutral-50 ml-0.5">
+          <div className="flex items-center border border-neutral-200 bg-neutral-50">
             <button
               type="button"
               onClick={() =>
@@ -2477,7 +2404,7 @@ export default function ProjectWhiteboard({
             >
               <ZoomOut size={14} />
             </button>
-            <span className="px-1.5 text-[11px] font-mono text-neutral-700 min-w-[40px] text-center">
+            <span className="px-1.5 text-[11px] font-mono text-neutral-700 min-w-[38px] text-center">
               {Math.round(zoom * 100)}%
             </span>
             <button
@@ -2513,13 +2440,13 @@ export default function ProjectWhiteboard({
       <div className="bg-neutral-50 border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold inline-flex items-center gap-1">
-            <Layers size={12} /> Papan Proyek:
+            <Layers size={12} /> Papan:
           </span>
 
           <button
             type="button"
             onClick={() => handleSwitchBoard("moodboard")}
-            className={`px-3 py-1.5 text-[11px] uppercase tracking-wider border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+            className={`px-3 py-1 text-[11px] uppercase tracking-wider border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
               activeBoardId === "moodboard"
                 ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
                 : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
@@ -2527,7 +2454,7 @@ export default function ProjectWhiteboard({
           >
             <span>01. Mood Images</span>
             <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-sm ${
+              className={`text-[10px] px-1.5 rounded-sm ${
                 activeBoardId === "moodboard"
                   ? "bg-white/20 text-white"
                   : "bg-neutral-100 text-neutral-600"
@@ -2541,7 +2468,7 @@ export default function ProjectWhiteboard({
             <button
               type="button"
               onClick={() => handleSwitchBoard("render_3d")}
-              className={`px-3 py-1.5 text-[11px] uppercase tracking-wider border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+              className={`px-3 py-1 text-[11px] uppercase tracking-wider border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
                 activeBoardId === "render_3d"
                   ? "bg-blue-700 text-white border-blue-700 font-semibold"
                   : "bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100"
@@ -2549,7 +2476,7 @@ export default function ProjectWhiteboard({
             >
               <span>02. 3D Image Concept / Render</span>
               <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-sm ${
+                className={`text-[10px] px-1.5 rounded-sm ${
                   activeBoardId === "render_3d"
                     ? "bg-white/20 text-white"
                     : "bg-white text-blue-800"
@@ -2559,1383 +2486,1660 @@ export default function ProjectWhiteboard({
               </span>
             </button>
           ) : (
-            <span
-              title="Pindahkan proyek ke Fase 02: Konsep Desain (Schematic) di Papan Kanban agar papan 3D Image Concept otomatis terbuka"
-              className="px-3 py-1.5 text-[10px] uppercase tracking-wider border border-dashed border-neutral-300 bg-neutral-100 text-neutral-400 inline-flex items-center gap-1.5"
-            >
+            <span className="px-3 py-1 text-[10px] uppercase tracking-wider border border-dashed border-neutral-300 bg-neutral-100 text-neutral-400 inline-flex items-center gap-1.5">
               <Lock size={11} /> 02. 3D Image Concept (Aktif di Fase Schematic)
             </span>
           )}
         </div>
 
-        <span className="text-[11px] text-neutral-500 hidden md:inline">
-          Garis biru/magenta muncul otomatis saat rata tengah atau rata tepi •
-          Gunakan ikon gembok untuk mengunci posisi foto
+        <span className="text-[11px] text-neutral-500 hidden lg:inline">
+          Pintasan Pro: <strong>Panah</strong> geser presisi •{" "}
+          <strong>Ctrl+D</strong> duplikat • <strong>Del</strong> hapus • klik
+          simbol untuk edit teks &amp; warna di panel kanan
         </span>
       </div>
 
-      {/* AREA KANVAS UTAMA */}
-      <div className="relative flex-1 overflow-hidden">
-        {isDraggingExternal && (
-          <div className="absolute inset-0 z-40 bg-neutral-900/40 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
-            <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
-              <Upload size={32} className="mx-auto text-neutral-900 mb-3" />
-              <p className="text-sm font-semibold text-neutral-900 uppercase tracking-wider">
-                Lepaskan Foto di Sini
-              </p>
-              <p className="text-xs text-neutral-500 mt-1">
-                Foto akan ditempel polos tanpa bingkai ke{" "}
-                {activeBoardId === "render_3d"
-                  ? "Papan 3D Image Concept"
-                  : "Papan Mood Images"}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {toastMsg && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white px-4 py-2 text-xs shadow-lg">
-            {toastMsg}
-          </div>
-        )}
-
-        {/* TOOLBAR KIRI */}
-        <div className="absolute left-3 md:left-4 top-4 z-30 bg-white border border-neutral-200 shadow-lg p-1.5 flex flex-col gap-1">
-          <button
-            type="button"
-            onClick={() => setTool("select")}
-            title="Pilih & Geser Item"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "select"
-                ? "bg-neutral-900 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <MousePointer size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setTool("pan")}
-            title="Geser Kanvas (Hand / Pan)"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "pan"
-                ? "bg-neutral-900 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <Move size={17} />
-          </button>
-          <div className="h-px bg-neutral-200 my-1" />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Upload Foto dari PC"
-            className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
-          >
-            <Upload size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowImageModal(true)}
-            title="Tempel Foto lewat Link Drive / URL"
-            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-          >
-            <ImageIcon size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleAddSticky("yellow")}
-            title="Tambah Sticky Note"
-            className="p-2.5 text-neutral-700 hover:bg-amber-100 cursor-pointer flex items-center justify-center"
-          >
-            <StickyNote size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={handleAddText}
-            title="Tambah Teks Judul"
-            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-          >
-            <Type size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSymbolModal(true)}
-            title="Insert Symbol Gambar Kerja (Arah, Elevasi, Potongan, Detail)"
-            className="p-2.5 text-neutral-700 hover:bg-blue-100 cursor-pointer flex items-center justify-center"
-          >
-            <Compass size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={handleAddFrame}
-            title="Tambah Frame / Zona"
-            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-          >
-            <Square size={17} />
-          </button>
-          <div className="h-px bg-neutral-200 my-1" />
-          <button
-            type="button"
-            onClick={() => setTool("pen")}
-            title="Pena Redline"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "pen"
-                ? "bg-rose-600 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <Pencil size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setTool("eraser")}
-            title="Hapus Coretan"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "eraser"
-                ? "bg-neutral-900 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <Eraser size={17} />
-          </button>
-        </div>
-
-        {/* SUB-TOOLBAR PENA */}
-        {(tool === "pen" || tool === "eraser") && (
-          <div className="absolute left-16 md:left-20 top-4 z-30 bg-white border border-neutral-200 shadow-lg px-3 py-2 flex flex-wrap items-center gap-3">
-            {tool === "pen" ? (
-              <>
-                <span className="text-[10px] uppercase tracking-wider text-neutral-500 font-semibold">
-                  Warna:
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {PEN_COLORS.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      onClick={() => setPenColor(c.hex)}
-                      title={c.label}
-                      style={{ backgroundColor: c.hex }}
-                      className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
-                        penColor === c.hex
-                          ? "border-neutral-900 scale-110"
-                          : "border-white"
-                      }`}
-                    />
-                  ))}
-                </div>
-                <div className="h-4 w-px bg-neutral-200" />
-                <div className="flex items-center gap-1">
-                  {[2, 4, 7].map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => setPenWidth(w)}
-                      className={`px-2 py-0.5 text-[10px] border cursor-pointer ${
-                        penWidth === w
-                          ? "bg-neutral-900 text-white border-neutral-900"
-                          : "bg-white text-neutral-600 border-neutral-300"
-                      }`}
-                    >
-                      {w}px
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-neutral-600">
-                  Klik langsung garis coretan untuk menghapus
-                </span>
-                {isPrincipal && strokes.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearAllStrokes}
-                    className="text-[10px] uppercase tracking-wider px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer"
-                  >
-                    Hapus Semua ({strokes.length})
-                  </button>
-                )}
+      {/* AREA KANVAS + PANEL INSPEKTOR KANAN */}
+      <div className="relative flex-1 flex overflow-hidden">
+        <div className="relative flex-1 overflow-hidden">
+          {isDraggingExternal && (
+            <div className="absolute inset-0 z-40 bg-neutral-900/40 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
+              <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
+                <Upload size={32} className="mx-auto text-neutral-900 mb-3" />
+                <p className="text-sm font-semibold text-neutral-900 uppercase tracking-wider">
+                  Lepaskan Foto di Sini
+                </p>
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
-        {/* BAR BAWAH: NAVIGATOR COVER + LEMBAR KERJA */}
-        <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
-          <div className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-600 pointer-events-auto shadow-sm hidden lg:block">
-            {tool === "pen"
-              ? "Mode Redline: Coret langsung di atas gambar"
-              : tool === "eraser"
-              ? "Mode Hapus: Klik coretan pena untuk menghapus"
-              : "Ikon kompas = Insert Symbol • Klik item untuk Lock/Crop/Putar/Hapus"}
-          </div>
+          {toastMsg && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white px-4 py-2 text-xs shadow-lg">
+              {toastMsg}
+            </div>
+          )}
 
-          <div className="bg-white/95 backdrop-blur border border-neutral-200 px-2 py-1 flex items-center gap-1 pointer-events-auto shadow-sm overflow-x-auto max-w-full">
-            <span className="text-[10px] uppercase tracking-wider text-neutral-400 px-1.5">
-              Halaman:
-            </span>
-            {includeCoverPage && (
-              <button
-                type="button"
-                onClick={() => focusPage(-1)}
-                className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1 ${
-                  activePageIndex === -1
-                    ? "bg-neutral-900 text-white font-semibold"
-                    : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
-                }`}
-              >
-                <FileText size={10} /> Cover
-              </button>
-            )}
-            {pageIndices.map((idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => focusPage(idx)}
-                className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer ${
-                  activePageIndex === idx
-                    ? "bg-neutral-900 text-white font-semibold"
-                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
-                }`}
-              >
-                Hal {idx + 1}
-              </button>
-            ))}
+          {/* TOOLBAR KIRI */}
+          <div className="absolute left-3 md:left-4 top-4 z-30 bg-white border border-neutral-200 shadow-lg p-1.5 flex flex-col gap-1">
             <button
               type="button"
-              onClick={handleAddPage}
-              className="px-2 py-1 text-[10px] uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer inline-flex items-center gap-0.5 ml-0.5"
+              onClick={() => setTool("select")}
+              title="Pilih & Geser Item"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "select"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
             >
-              <Plus size={11} /> Tambah
+              <MousePointer size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTool("pan")}
+              title="Geser Kanvas (Hand / Pan)"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "pan"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
+            >
+              <Move size={17} />
+            </button>
+            <div className="h-px bg-neutral-200 my-1" />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Upload Foto HD dari PC"
+              className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
+            >
+              <Upload size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowImageModal(true)}
+              title="Tempel Foto lewat Link Drive / URL"
+              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+            >
+              <ImageIcon size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSymbolModal(true)}
+              title="Scrapbook Simbol Arsitektur (AutoCAD / SketchUp LayOut)"
+              className="p-2.5 text-blue-700 bg-blue-50 hover:bg-blue-100 cursor-pointer flex items-center justify-center"
+            >
+              <Compass size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAddSticky("yellow")}
+              title="Tambah Sticky Note"
+              className="p-2.5 text-neutral-700 hover:bg-amber-100 cursor-pointer flex items-center justify-center"
+            >
+              <StickyNote size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={handleAddText}
+              title="Tambah Teks Judul"
+              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+            >
+              <Type size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={handleAddFrame}
+              title="Tambah Frame / Zona"
+              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+            >
+              <Square size={17} />
+            </button>
+            <div className="h-px bg-neutral-200 my-1" />
+            <button
+              type="button"
+              onClick={() => setTool("pen")}
+              title="Pena Redline"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "pen"
+                  ? "bg-rose-600 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
+            >
+              <Pencil size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTool("eraser")}
+              title="Hapus Coretan"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "eraser"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
+            >
+              <Eraser size={17} />
             </button>
           </div>
 
-          {showPrintArea && (
-            <label className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-700 flex items-center gap-2 cursor-pointer pointer-events-auto shadow-sm">
-              <input
-                type="checkbox"
-                checked={includeStudioFooter}
-                onChange={(e) => setIncludeStudioFooter(e.target.checked)}
-                className="accent-neutral-900 cursor-pointer"
-              />
-              Kop Studio di PDF
-            </label>
+          {/* SUB-TOOLBAR PENA */}
+          {(tool === "pen" || tool === "eraser") && (
+            <div className="absolute left-16 md:left-20 top-4 z-30 bg-white border border-neutral-200 shadow-lg px-3 py-2 flex flex-wrap items-center gap-3">
+              {tool === "pen" ? (
+                <>
+                  <span className="text-[10px] uppercase tracking-wider text-neutral-500 font-semibold">
+                    Warna:
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {PEN_COLORS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => setPenColor(c.hex)}
+                        title={c.label}
+                        style={{ backgroundColor: c.hex }}
+                        className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
+                          penColor === c.hex
+                            ? "border-neutral-900 scale-110"
+                            : "border-white"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="h-4 w-px bg-neutral-200" />
+                  <div className="flex items-center gap-1">
+                    {[2, 4, 7].map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setPenWidth(w)}
+                        className={`px-2 py-0.5 text-[10px] border cursor-pointer ${
+                          penWidth === w
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white text-neutral-600 border-neutral-300"
+                        }`}
+                      >
+                        {w}px
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-neutral-600">
+                    Klik langsung garis coretan untuk menghapus
+                  </span>
+                  {isPrincipal && strokes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearAllStrokes}
+                      className="text-[10px] uppercase tracking-wider px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer"
+                    >
+                      Hapus Semua ({strokes.length})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
-        </div>
 
-        {loadingBoard && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/60 text-xs text-neutral-500">
-            Memuat papan whiteboard...
-          </div>
-        )}
-
-        {/* VIEWPORT KANVAS */}
-        <div
-          ref={viewportRef}
-          onPointerDown={handleCanvasPointerDown}
-          onPointerMove={handleCanvasPointerMove}
-          onPointerUp={handleCanvasPointerUp}
-          onPointerLeave={handleCanvasPointerUp}
-          onWheel={handleWheel}
-          className={`w-full h-full touch-none relative overflow-hidden ${
-            tool === "pen"
-              ? "cursor-crosshair"
-              : tool === "pan" || isPanning
-              ? "cursor-grabbing"
-              : "cursor-default"
-          }`}
-          style={{
-            backgroundColor: "#efefee",
-            backgroundImage: snapToGrid
-              ? `linear-gradient(to right, rgba(0,0,0,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.04) 1px, transparent 1px)`
-              : "radial-gradient(#cccccc 1.25px, transparent 1.25px)",
-            backgroundSize: `${GRID_SIZE * zoom}px ${GRID_SIZE * zoom}px`,
-            backgroundPosition: `${pan.x}px ${pan.y}px`,
-          }}
-        >
-          <div
-            style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: "0 0",
-            }}
-            className="absolute top-0 left-0 w-0 h-0"
-          >
-            {/* LEMBAR COVER OTOMATIS (x = -pageStride, Logo PNG Transparan) */}
-            {showPrintArea && includeCoverPage && (
-              <div
-                style={{
-                  left: -pageStride,
-                  top: 0,
-                  width: paperW,
-                  height: paperH,
-                  backgroundColor: safeCoverBg,
-                  color: coverTextMain,
-                  pointerEvents: "none",
-                }}
-                className="absolute border-2 border-dashed border-neutral-900 shadow-md z-0"
+          {/* BAR BAWAH: NAVIGATOR COVER + LEMBAR KERJA */}
+          <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
+            <div className="bg-white/95 backdrop-blur border border-neutral-200 px-2 py-1 flex items-center gap-1 pointer-events-auto shadow-sm overflow-x-auto max-w-full">
+              <span className="text-[10px] uppercase tracking-wider text-neutral-400 px-1.5">
+                Halaman:
+              </span>
+              {includeCoverPage && (
+                <button
+                  type="button"
+                  onClick={() => focusPage(-1)}
+                  className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1 ${
+                    activePageIndex === -1
+                      ? "bg-neutral-900 text-white font-semibold"
+                      : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
+                  }`}
+                >
+                  <FileText size={10} /> Cover
+                </button>
+              )}
+              {pageIndices.map((idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => focusPage(idx)}
+                  className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer ${
+                    activePageIndex === idx
+                      ? "bg-neutral-900 text-white font-semibold"
+                      : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                  }`}
+                >
+                  Hal {idx + 1}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleAddPage}
+                className="px-2 py-1 text-[10px] uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer inline-flex items-center gap-0.5 ml-0.5"
               >
+                <Plus size={11} /> Tambah
+              </button>
+            </div>
+
+            {showPrintArea && (
+              <label className="bg-white/95 backdrop-blur border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-700 flex items-center gap-2 cursor-pointer pointer-events-auto shadow-sm">
+                <input
+                  type="checkbox"
+                  checked={includeStudioFooter}
+                  onChange={(e) => setIncludeStudioFooter(e.target.checked)}
+                  className="accent-neutral-900 cursor-pointer"
+                />
+                Kop Studio di PDF
+              </label>
+            )}
+          </div>
+
+          {loadingBoard && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/60 text-xs text-neutral-500">
+              Memuat papan whiteboard...
+            </div>
+          )}
+
+          {/* VIEWPORT KANVAS */}
+          <div
+            ref={viewportRef}
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerLeave={handleCanvasPointerUp}
+            onWheel={handleWheel}
+            className={`w-full h-full touch-none relative overflow-hidden ${
+              tool === "pen"
+                ? "cursor-crosshair"
+                : tool === "pan" || isPanning
+                ? "cursor-grabbing"
+                : "cursor-default"
+            }`}
+            style={{
+              backgroundColor: "#efefee",
+              backgroundImage: snapToGrid
+                ? `linear-gradient(to right, rgba(0,0,0,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.04) 1px, transparent 1px)`
+                : "radial-gradient(#cccccc 1.25px, transparent 1.25px)",
+              backgroundSize: `${GRID_SIZE * zoom}px ${GRID_SIZE * zoom}px`,
+              backgroundPosition: `${pan.x}px ${pan.y}px`,
+            }}
+          >
+            <div
+              style={{
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: "0 0",
+              }}
+              className="absolute top-0 left-0 w-0 h-0"
+            >
+              {/* LEMBAR COVER OTOMATIS */}
+              {showPrintArea && includeCoverPage && (
                 <div
                   style={{
-                    top: -Math.round(28 * Math.min(1.6, spec.footerPx / 48)),
+                    left: -pageStride,
+                    top: 0,
+                    width: paperW,
+                    height: paperH,
+                    backgroundColor: safeCoverBg,
+                    color: coverTextMain,
+                    pointerEvents: "none",
                   }}
-                  className="absolute left-0 flex items-center gap-2 whitespace-nowrap"
+                  className="absolute border-2 border-dashed border-neutral-900 shadow-md z-0"
                 >
-                  <span
+                  <div
                     style={{
-                      fontSize: `${Math.round(
-                        10 * Math.min(1.6, spec.footerPx / 48)
+                      top: -Math.round(28 * Math.min(1.6, spec.footerPx / 48)),
+                    }}
+                    className="absolute left-0 flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <span
+                      style={{
+                        fontSize: `${Math.round(
+                          10 * Math.min(1.6, spec.footerPx / 48)
+                        )}px`,
+                      }}
+                      className={`text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1 ${
+                        activeBoardId === "render_3d"
+                          ? "bg-blue-700"
+                          : "bg-neutral-900"
+                      }`}
+                    >
+                      COVER{" "}
+                      {activeBoardId === "render_3d"
+                        ? "3D CONCEPT"
+                        : "MOODBOARD"}{" "}
+                      — {spec.label} {paperOrientation.toUpperCase()} (
+                      {paperWMm} × {paperHMm} mm)
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: `${Math.round(
+                        Math.min(paperW, paperH) * 0.11
                       )}px`,
                     }}
-                    className={`text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1 ${
-                      activeBoardId === "render_3d"
-                        ? "bg-blue-700"
-                        : "bg-neutral-900"
-                    }`}
+                    className="w-full h-full flex flex-col justify-between"
                   >
-                    COVER{" "}
-                    {activeBoardId === "render_3d" ? "3D CONCEPT" : "MOODBOARD"}{" "}
-                    — {spec.label} {paperOrientation.toUpperCase()} ({paperWMm}{" "}
-                    × {paperHMm} mm)
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    padding: `${Math.round(
-                      Math.min(paperW, paperH) * 0.11
-                    )}px`,
-                  }}
-                  className="w-full h-full flex flex-col justify-between"
-                >
-                  <div className="flex justify-between items-center">
-                    <span
-                      style={{
-                        fontSize: `${Math.max(
-                          10,
-                          Math.round(11 * coverScale)
-                        )}px`,
-                        color: coverTextMuted,
-                      }}
-                      className="uppercase tracking-[0.26em] font-medium"
-                    >
-                      ATELIER DUASISI — ARCHITECTURE &amp; INTERIOR
-                    </span>
-                    <span
-                      style={{
-                        fontSize: `${Math.max(
-                          10,
-                          Math.round(11 * coverScale)
-                        )}px`,
-                        color: coverTextMuted,
-                      }}
-                      className="uppercase tracking-[0.2em]"
-                    >
-                      {project.category || ""}
-                    </span>
-                  </div>
-
-                  <div className="my-auto max-w-[85%]">
-                    <p
-                      style={{
-                        fontSize: `${Math.max(
-                          13,
-                          Math.round(15 * coverScale)
-                        )}px`,
-                        color: coverTextMuted,
-                        marginBottom: `${Math.round(18 * coverScale)}px`,
-                      }}
-                      className="uppercase tracking-[0.28em] font-medium"
-                    >
-                      {displayCoverSubtitle}
-                    </p>
-                    <h1
-                      style={{
-                        fontSize: `${Math.max(
-                          38,
-                          Math.round(52 * coverScale)
-                        )}px`,
-                        lineHeight: 1.08,
-                        color: coverTextMain,
-                      }}
-                      className="uppercase tracking-[0.06em] font-bold break-words"
-                    >
-                      {displayCoverTitle}
-                    </h1>
-                    <div
-                      style={{
-                        width: `${Math.round(108 * coverScale)}px`,
-                        height: "2px",
-                        backgroundColor: coverTextMain,
-                        marginTop: `${Math.round(28 * coverScale)}px`,
-                        marginBottom: `${Math.round(18 * coverScale)}px`,
-                      }}
-                    />
-                    <p
-                      style={{
-                        fontSize: `${Math.max(
-                          14,
-                          Math.round(16 * coverScale)
-                        )}px`,
-                        color: coverTextMuted,
-                      }}
-                      className="tracking-[0.24em] font-medium"
-                    >
-                      {displayCoverDate}
-                    </p>
-                  </div>
-
-                  <div
-                    style={{
-                      borderTop: `1px solid ${coverLineColor}`,
-                      paddingTop: `${Math.round(18 * coverScale)}px`,
-                    }}
-                    className="flex justify-between items-end"
-                  >
-                    <span
-                      style={{
-                        fontSize: `${Math.max(
-                          9,
-                          Math.round(10 * coverScale)
-                        )}px`,
-                        color: coverTextMuted,
-                      }}
-                      className="uppercase tracking-[0.2em]"
-                    >
-                      PEKANBARU, RIAU — INDONESIA
-                    </span>
-                    <img
-                      src={STUDIO_LOGO_URL}
-                      alt="Atelier Duasisi Logo"
-                      style={{
-                        height: `${Math.max(44, Math.round(54 * coverScale))}px`,
-                        width: "auto",
-                        maxWidth: `${Math.max(
-                          110,
-                          Math.round(140 * coverScale)
-                        )}px`,
-                      }}
-                      className="object-contain bg-transparent"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* LEMBAR KERJA 1..N */}
-            {showPrintArea &&
-              pageIndices.map((pIdx) => {
-                const pageLeft = pIdx * pageStride;
-                const footerScale = spec.footerPx / 48;
-                return (
-                  <div
-                    key={pIdx}
-                    style={{
-                      left: pageLeft,
-                      top: 0,
-                      width: paperW,
-                      height: paperH,
-                      pointerEvents: "none",
-                    }}
-                    className="absolute bg-white/85 border-2 border-dashed border-rose-500 shadow-sm z-0"
-                  >
-                    <div
-                      style={{
-                        top: -Math.round(28 * Math.min(1.6, footerScale)),
-                      }}
-                      className="absolute left-0 flex items-center gap-2 whitespace-nowrap"
-                    >
+                    <div className="flex justify-between items-center">
                       <span
                         style={{
-                          fontSize: `${Math.round(
-                            10 * Math.min(1.6, footerScale)
+                          fontSize: `${Math.max(
+                            10,
+                            Math.round(11 * coverScale)
                           )}px`,
+                          color: coverTextMuted,
                         }}
-                        className="bg-rose-600 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
+                        className="uppercase tracking-[0.26em] font-medium"
                       >
-                        Lembar {pIdx + 1} / {pageCount} — {spec.label}{" "}
-                        {paperOrientation.toUpperCase()} ({paperWMm} ×{" "}
-                        {paperHMm} mm)
+                        ATELIER DUASISI — ARCHITECTURE &amp; INTERIOR
+                      </span>
+                      <span
+                        style={{
+                          fontSize: `${Math.max(
+                            10,
+                            Math.round(11 * coverScale)
+                          )}px`,
+                          color: coverTextMuted,
+                        }}
+                        className="uppercase tracking-[0.2em]"
+                      >
+                        {project.category || ""}
                       </span>
                     </div>
 
-                    {includeStudioFooter && (
+                    <div className="my-auto max-w-[85%]">
+                      <p
+                        style={{
+                          fontSize: `${Math.max(
+                            13,
+                            Math.round(15 * coverScale)
+                          )}px`,
+                          color: coverTextMuted,
+                          marginBottom: `${Math.round(18 * coverScale)}px`,
+                        }}
+                        className="uppercase tracking-[0.28em] font-medium"
+                      >
+                        {displayCoverSubtitle}
+                      </p>
+                      <h1
+                        style={{
+                          fontSize: `${Math.max(
+                            38,
+                            Math.round(52 * coverScale)
+                          )}px`,
+                          lineHeight: 1.08,
+                          color: coverTextMain,
+                        }}
+                        className="uppercase tracking-[0.06em] font-bold break-words"
+                      >
+                        {displayCoverTitle}
+                      </h1>
                       <div
                         style={{
-                          height: footerHeightPx,
-                          paddingLeft: Math.round(18 * footerScale),
-                          paddingRight: Math.round(18 * footerScale),
+                          width: `${Math.round(108 * coverScale)}px`,
+                          height: "2px",
+                          backgroundColor: coverTextMain,
+                          marginTop: `${Math.round(28 * coverScale)}px`,
+                          marginBottom: `${Math.round(18 * coverScale)}px`,
                         }}
-                        className="absolute left-0 right-0 bottom-0 bg-white border-t border-neutral-900 flex items-center justify-between"
+                      />
+                      <p
+                        style={{
+                          fontSize: `${Math.max(
+                            14,
+                            Math.round(16 * coverScale)
+                          )}px`,
+                          color: coverTextMuted,
+                        }}
+                        className="tracking-[0.24em] font-medium"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <img
-                            src={STUDIO_LOGO_URL}
-                            alt="Logo"
-                            style={{
-                              height: Math.round(26 * footerScale),
-                              width: "auto",
-                            }}
-                            className="object-contain bg-transparent"
-                          />
-                          <div>
+                        {displayCoverDate}
+                      </p>
+                    </div>
+
+                    <div
+                      style={{
+                        borderTop: `1px solid ${coverLineColor}`,
+                        paddingTop: `${Math.round(18 * coverScale)}px`,
+                      }}
+                      className="flex justify-between items-end"
+                    >
+                      <span
+                        style={{
+                          fontSize: `${Math.max(
+                            9,
+                            Math.round(10 * coverScale)
+                          )}px`,
+                          color: coverTextMuted,
+                        }}
+                        className="uppercase tracking-[0.2em]"
+                      >
+                        PEKANBARU, RIAU — INDONESIA
+                      </span>
+                      <img
+                        src={STUDIO_LOGO_URL}
+                        alt="Atelier Duasisi Logo"
+                        style={{
+                          height: `${Math.max(
+                            44,
+                            Math.round(54 * coverScale)
+                          )}px`,
+                          width: "auto",
+                          maxWidth: `${Math.max(
+                            110,
+                            Math.round(140 * coverScale)
+                          )}px`,
+                        }}
+                        className="object-contain bg-transparent"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* LEMBAR KERJA 1..N */}
+              {showPrintArea &&
+                pageIndices.map((pIdx) => {
+                  const pageLeft = pIdx * pageStride;
+                  const footerScale = spec.footerPx / 48;
+                  return (
+                    <div
+                      key={pIdx}
+                      style={{
+                        left: pageLeft,
+                        top: 0,
+                        width: paperW,
+                        height: paperH,
+                        pointerEvents: "none",
+                      }}
+                      className="absolute bg-white/90 border-2 border-dashed border-rose-500 shadow-sm z-0"
+                    >
+                      <div
+                        style={{
+                          top: -Math.round(28 * Math.min(1.6, footerScale)),
+                        }}
+                        className="absolute left-0 flex items-center gap-2 whitespace-nowrap"
+                      >
+                        <span
+                          style={{
+                            fontSize: `${Math.round(
+                              10 * Math.min(1.6, footerScale)
+                            )}px`,
+                          }}
+                          className="bg-rose-600 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
+                        >
+                          Lembar {pIdx + 1} / {pageCount} — {spec.label}{" "}
+                          {paperOrientation.toUpperCase()} ({paperWMm} ×{" "}
+                          {paperHMm} mm)
+                        </span>
+                      </div>
+
+                      {includeStudioFooter && (
+                        <div
+                          style={{
+                            height: footerHeightPx,
+                            paddingLeft: Math.round(18 * footerScale),
+                            paddingRight: Math.round(18 * footerScale),
+                          }}
+                          className="absolute left-0 right-0 bottom-0 bg-white border-t border-neutral-900 flex items-center justify-between"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <img
+                              src={STUDIO_LOGO_URL}
+                              alt="Logo"
+                              style={{
+                                height: Math.round(26 * footerScale),
+                                width: "auto",
+                              }}
+                              className="object-contain bg-transparent"
+                            />
+                            <div>
+                              <p
+                                style={{
+                                  fontSize: `${Math.round(10 * footerScale)}px`,
+                                }}
+                                className="font-bold tracking-[0.2em] uppercase text-neutral-900"
+                              >
+                                ATELIER DUASISI
+                              </p>
+                              <p
+                                style={{
+                                  fontSize: `${Math.round(8 * footerScale)}px`,
+                                }}
+                                className="uppercase tracking-[0.15em] text-neutral-400"
+                              >
+                                Architecture &amp; Interior Design Studio
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-center">
                             <p
                               style={{
-                                fontSize: `${Math.round(10 * footerScale)}px`,
+                                fontSize: `${Math.round(12 * footerScale)}px`,
                               }}
-                              className="font-bold tracking-[0.2em] uppercase text-neutral-900"
+                              className="font-semibold text-neutral-900"
                             >
-                              ATELIER DUASISI
+                              {project.name} —{" "}
+                              {activeBoardId === "render_3d"
+                                ? "3D Image Concept"
+                                : "Mood Images"}
                             </p>
                             <p
                               style={{
-                                fontSize: `${Math.round(8 * footerScale)}px`,
+                                fontSize: `${Math.round(9 * footerScale)}px`,
                               }}
-                              className="uppercase tracking-[0.15em] text-neutral-400"
+                              className="text-neutral-500"
                             >
-                              Architecture &amp; Interior Design Studio
+                              {project.category} • {project.status} (
+                              {project.progress}%)
                             </p>
                           </div>
-                        </div>
-                        <div className="text-center">
-                          <p
-                            style={{
-                              fontSize: `${Math.round(12 * footerScale)}px`,
-                            }}
-                            className="font-semibold text-neutral-900"
-                          >
-                            {project.name} —{" "}
-                            {activeBoardId === "render_3d"
-                              ? "3D Image Concept"
-                              : "Mood Images"}
-                          </p>
-                          <p
+                          <div
                             style={{
                               fontSize: `${Math.round(9 * footerScale)}px`,
                             }}
-                            className="text-neutral-500"
+                            className="text-right text-neutral-500"
                           >
-                            {project.category} • {project.status} (
-                            {project.progress}%)
-                          </p>
+                            <p className="font-semibold text-neutral-800">
+                              {spec.label} ({paperOrientation.toUpperCase()}) •
+                              Hal. {pIdx + 1}/{pageCount}
+                            </p>
+                            <p>
+                              {new Date().toLocaleDateString("id-ID", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </p>
+                          </div>
                         </div>
-                        <div
-                          style={{
-                            fontSize: `${Math.round(9 * footerScale)}px`,
-                          }}
-                          className="text-right text-neutral-500"
-                        >
-                          <p className="font-semibold text-neutral-800">
-                            {spec.label} ({paperOrientation.toUpperCase()}) •
-                            Hal. {pIdx + 1}/{pageCount}
-                          </p>
-                          <p>
-                            {new Date().toLocaleDateString("id-ID", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </p>
-                        </div>
-                      </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+              {/* LAYER 1: FRAMES */}
+              {frames.map((raw) => {
+                const item = getMergedItem(raw);
+                const isSelected = selectedId === item.id;
+                const isLocked = !!item.locked;
+                const w = item.width || 504;
+                const h = item.height || 360;
+
+                return (
+                  <div
+                    key={item.id}
+                    onPointerDown={(e) => {
+                      if (isDrawingOrPanningMode) return;
+                      e.stopPropagation();
+                      setSelectedId(item.id);
+                      if (isLocked) return;
+                      setDragState({
+                        id: item.id,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        origX: item.x,
+                        origY: item.y,
+                        width: w,
+                        height: h,
+                      });
+                    }}
+                    style={{
+                      left: item.x,
+                      top: item.y,
+                      width: w,
+                      height: h,
+                      zIndex: 5,
+                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                    }}
+                    className={`absolute bg-white/60 border-2 ${
+                      isSelected
+                        ? "border-neutral-900"
+                        : "border-dashed border-neutral-300"
+                    }`}
+                  >
+                    <div
+                      className={`flex justify-between items-center px-3 py-1 border-b border-neutral-200/80 bg-neutral-50/70 ${
+                        isLocked ? "cursor-default" : "cursor-move"
+                      }`}
+                    >
+                      <input
+                        type="text"
+                        defaultValue={item.title || "Area Zona"}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onBlur={(e) =>
+                          handleUpdateItemField(item.id, {
+                            title: e.target.value,
+                          })
+                        }
+                        className="text-xs font-semibold uppercase tracking-wider text-neutral-700 bg-transparent focus:outline-none w-full"
+                      />
+                      {isLocked && (
+                        <Lock size={12} className="text-amber-700 shrink-0" />
+                      )}
+                    </div>
+                    {isSelected && !isLocked && (
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setResizeState({
+                            id: item.id,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            origW: w,
+                            origH: h,
+                          });
+                        }}
+                        className="absolute right-0 bottom-0 w-4 h-4 bg-neutral-900 cursor-nwse-resize"
+                      />
                     )}
                   </div>
                 );
               })}
 
-            {/* LAYER 1: FRAMES */}
-            {frames.map((raw) => {
-              const item = getMergedItem(raw);
-              const isSelected = selectedId === item.id;
-              const isLocked = !!item.locked;
-              const w = item.width || 504;
-              const h = item.height || 360;
+              {/* LAYER 2: SIMBOL, FOTO, STICKY, TEKS */}
+              {cards.map((raw, idx) => {
+                const item = getMergedItem(raw);
+                const isSelected = selectedId === item.id;
+                const isLocked = !!item.locked;
+                const zIdx = 15 + idx;
+                const op = typeof item.opacity === "number" ? item.opacity : 1;
+                const rot = item.rotation || 0;
+                const sx = item.flipX ? -1 : 1;
+                const sy = item.flipY ? -1 : 1;
 
-              return (
-                <div
-                  key={item.id}
-                  onPointerDown={(e) => {
-                    if (isDrawingOrPanningMode) return;
-                    e.stopPropagation();
-                    setSelectedId(item.id);
-                    if (isLocked) return;
-                    setDragState({
-                      id: item.id,
-                      startClientX: e.clientX,
-                      startClientY: e.clientY,
-                      origX: item.x,
-                      origY: item.y,
-                      width: w,
-                      height: h,
-                    });
-                  }}
-                  style={{
-                    left: item.x,
-                    top: item.y,
-                    width: w,
-                    height: h,
-                    pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                  }}
-                  className={`absolute bg-white/60 border-2 z-[5] ${
-                    isSelected
-                      ? "border-neutral-900"
-                      : "border-dashed border-neutral-300"
-                  }`}
-                >
-                  <div
-                    className={`flex justify-between items-center px-3 py-1 border-b border-neutral-200/80 bg-neutral-50/70 ${
-                      isLocked ? "cursor-default" : "cursor-move"
-                    }`}
-                  >
-                    <input
-                      type="text"
-                      defaultValue={item.title || "Area Zona"}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onBlur={(e) =>
-                        handleUpdateItemField(item.id, { title: e.target.value })
-                      }
-                      className="text-xs font-semibold uppercase tracking-wider text-neutral-700 bg-transparent focus:outline-none w-full"
-                    />
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        title={isLocked ? "Buka Kunci Posisi" : "Kunci Posisi"}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() =>
-                          void handleUpdateItemField(item.id, {
-                            locked: !isLocked,
-                          })
-                        }
-                        className={`p-1 cursor-pointer ${
-                          isLocked
-                            ? "text-amber-700 bg-amber-100"
-                            : "text-neutral-400 hover:text-neutral-900"
-                        }`}
-                      >
-                        {isLocked ? <Lock size={12} /> : <Unlock size={12} />}
-                      </button>
-                      {isSelected && !isLocked && (
-                        <button
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => handleDeleteItem(item.id)}
-                          className="text-neutral-400 hover:text-rose-600 p-1 cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {isSelected && !isLocked && (
+                // SIMBOL GAMBAR KERJA
+                if (item.type === "symbol") {
+                  const def = getSymbolDef(item.symbolId);
+                  const symW = item.width || def.defaultW;
+                  const symH = item.height || def.defaultH;
+
+                  return (
                     <div
+                      key={item.id}
                       onPointerDown={(e) => {
+                        if (isDrawingOrPanningMode) return;
                         e.stopPropagation();
-                        setResizeState({
+                        setSelectedId(item.id);
+                        if (isLocked) return;
+                        setDragState({
                           id: item.id,
                           startClientX: e.clientX,
                           startClientY: e.clientY,
-                          origW: w,
-                          origH: h,
+                          origX: item.x,
+                          origY: item.y,
+                          width: symW,
+                          height: symH,
                         });
                       }}
-                      className="absolute right-0 bottom-0 w-4 h-4 bg-neutral-900 cursor-nwse-resize"
-                    />
-                  )}
-                </div>
-              );
-            })}
-
-            {/* LAYER 2: STICKY, GAMBAR POLOS, SIMBOL & TEKS */}
-            {cards.map((raw) => {
-              const item = getMergedItem(raw);
-              const isSelected = selectedId === item.id;
-              const isLocked = !!item.locked;
-
-              // SIMBOL GAMBAR KERJA (LAYOUT SKP STYLE)
-              if (item.type === "symbol") {
-                const def = getSymbolDef(item.symbolId);
-                const symW = item.width || def.defaultW;
-                const symH = item.height || def.defaultH;
-                const rot = item.rotation || 0;
-                const flip = !!item.flipX;
-
-                return (
-                  <div
-                    key={item.id}
-                    onPointerDown={(e) => {
-                      if (isDrawingOrPanningMode) return;
-                      e.stopPropagation();
-                      setSelectedId(item.id);
-                      if (isLocked) return;
-                      setDragState({
-                        id: item.id,
-                        startClientX: e.clientX,
-                        startClientY: e.clientY,
-                        origX: item.x,
-                        origY: item.y,
+                      style={{
+                        left: item.x,
+                        top: item.y,
                         width: symW,
                         height: symH,
-                      });
-                    }}
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: symW,
-                      height: symH,
-                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                    }}
-                    className={`absolute bg-transparent ${
-                      isLocked ? "cursor-default" : "cursor-move"
-                    } flex items-center justify-center ${
-                      isSelected
-                        ? "outline outline-1.5 outline-dashed outline-blue-600 z-20"
-                        : "z-10"
-                    }`}
-                  >
-                    <div
-                      style={{
-                        transform: `rotate(${rot}deg) scaleX(${
-                          flip ? -1 : 1
-                        })`,
+                        opacity: op,
+                        zIndex: isSelected ? 800 : zIdx,
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
                       }}
-                      className="w-full h-full flex items-center justify-center"
-                    >
-                      <ArchSymbolGraphic
-                        symId={item.symbolId}
-                        labelText={item.content}
-                        color={item.color}
-                      />
-                    </div>
-
-                    {isSelected && (
-                      <div
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className="absolute -top-8 left-0 bg-neutral-900 text-white px-1.5 py-0.5 flex items-center gap-1 shadow-md z-30 whitespace-nowrap"
-                      >
-                        <input
-                          type="text"
-                          defaultValue={item.content || def.defaultText}
-                          onBlur={(e) =>
-                            void handleUpdateItemField(item.id, {
-                              content: e.target.value.slice(0, 16),
-                            })
-                          }
-                          title="Ubah label simbol lalu klik di luar"
-                          className="w-16 px-1 py-0.5 text-[10px] bg-neutral-800 text-white border border-neutral-600 focus:outline-none select-text"
-                        />
-                        <button
-                          type="button"
-                          title="Putar 45°"
-                          onClick={() =>
-                            void handleUpdateItemField(item.id, {
-                              rotation: ((rot + 45) % 360),
-                            })
-                          }
-                          className="hover:bg-neutral-700 p-1 cursor-pointer"
-                        >
-                          <RotateCw size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          title="Cerminkan Horizontal (Flip)"
-                          onClick={() =>
-                            void handleUpdateItemField(item.id, {
-                              flipX: !flip,
-                            })
-                          }
-                          className="hover:bg-neutral-700 p-1 cursor-pointer"
-                        >
-                          <FlipHorizontal size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          title={
-                            isLocked ? "Buka Kunci Posisi" : "Kunci Posisi"
-                          }
-                          onClick={() =>
-                            void handleUpdateItemField(item.id, {
-                              locked: !isLocked,
-                            })
-                          }
-                          className={`p-1 cursor-pointer ${
-                            isLocked
-                              ? "bg-amber-500 text-neutral-950"
-                              : "hover:bg-neutral-700"
-                          }`}
-                        >
-                          {isLocked ? <Lock size={11} /> : <Unlock size={11} />}
-                        </button>
-                        {!isLocked && (
-                          <button
-                            type="button"
-                            title="Hapus Simbol"
-                            onClick={() => void handleDeleteItem(item.id)}
-                            className="hover:bg-rose-600 p-1 cursor-pointer"
-                          >
-                            <Trash2 size={11} />
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {isSelected && !isLocked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setResizeState({
-                            id: item.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origW: symW,
-                            origH: symH,
-                          });
-                        }}
-                        className="absolute right-0 bottom-0 w-3 h-3 bg-blue-600 cursor-nwse-resize"
-                      />
-                    )}
-                  </div>
-                );
-              }
-
-              if (item.type === "sticky") {
-                const palette =
-                  STICKY_COLORS.find((c) => c.id === item.color) ||
-                  STICKY_COLORS[0];
-                const sw = item.width || 216;
-                const sh = item.height || 168;
-                return (
-                  <div
-                    key={item.id}
-                    onPointerDown={(e) => {
-                      if (isDrawingOrPanningMode) return;
-                      e.stopPropagation();
-                      setSelectedId(item.id);
-                      if (isLocked) return;
-                      setDragState({
-                        id: item.id,
-                        startClientX: e.clientX,
-                        startClientY: e.clientY,
-                        origX: item.x,
-                        origY: item.y,
-                        width: sw,
-                        height: sh,
-                      });
-                    }}
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: sw,
-                      height: sh,
-                      backgroundColor: palette.bg,
-                      borderColor: isSelected ? "#171717" : palette.border,
-                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                    }}
-                    className={`absolute border-2 shadow-md flex flex-col ${
-                      isSelected ? "z-20 ring-2 ring-neutral-900/20" : "z-10"
-                    }`}
-                  >
-                    <div
-                      className={`flex justify-between items-center px-2.5 py-1.5 border-b border-black/10 ${
+                      className={`absolute bg-transparent ${
                         isLocked ? "cursor-default" : "cursor-move"
+                      } flex items-center justify-center ${
+                        isSelected
+                          ? isLocked
+                            ? "outline outline-2 outline-amber-600"
+                            : "outline outline-1.5 outline-dashed outline-blue-600"
+                          : ""
                       }`}
                     >
-                      <span className="text-[10px] font-medium text-neutral-700 truncate">
-                        {item.authorName || "Tim"}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {isSelected &&
-                          !isLocked &&
-                          STICKY_COLORS.map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() =>
-                                handleUpdateItemField(item.id, { color: c.id })
-                              }
-                              style={{ backgroundColor: c.bg }}
-                              className="w-3.5 h-3.5 rounded-full border border-neutral-500 cursor-pointer"
-                            />
-                          ))}
-                        {isSelected && (
-                          <button
-                            type="button"
-                            title={
-                              isLocked ? "Buka Kunci Posisi" : "Kunci Posisi"
-                            }
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={() =>
-                              void handleUpdateItemField(item.id, {
-                                locked: !isLocked,
-                              })
-                            }
-                            className={`p-0.5 cursor-pointer ${
-                              isLocked
-                                ? "text-amber-800"
-                                : "text-neutral-600 hover:text-neutral-900"
-                            }`}
-                          >
-                            {isLocked ? (
-                              <Lock size={12} />
-                            ) : (
-                              <Unlock size={12} />
-                            )}
-                          </button>
-                        )}
-                        {isSelected && !isLocked && (
-                          <button
-                            type="button"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={() => handleDeleteItem(item.id)}
-                            className="text-neutral-600 hover:text-rose-700 ml-0.5 cursor-pointer"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <textarea
-                      defaultValue={item.content || ""}
-                      placeholder="Tulis catatan di sini..."
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onBlur={(e) =>
-                        handleUpdateItemField(item.id, {
-                          content: e.target.value,
-                        })
-                      }
-                      className="flex-1 w-full p-2.5 bg-transparent text-xs text-neutral-900 resize-none focus:outline-none leading-relaxed select-text"
-                    />
-                    {isSelected && !isLocked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setResizeState({
-                            id: item.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origW: sw,
-                            origH: sh,
-                          });
-                        }}
-                        className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
-                      />
-                    )}
-                  </div>
-                );
-              }
-
-              // FOTO POLOS TANPA FRAME / POLAROID + LOCK POSISI
-              if (item.type === "image") {
-                const cardW = item.width || 360;
-                const cardH = item.height || 240;
-                const crop = item.crop;
-                const fitted =
-                  crop && crop.w > 0 && crop.h > 0
-                    ? computeFittedCropBox(cardW, cardH, crop.aspect || 1)
-                    : null;
-
-                return (
-                  <div
-                    key={item.id}
-                    onPointerDown={(e) => {
-                      if (isDrawingOrPanningMode) return;
-                      e.stopPropagation();
-                      setSelectedId(item.id);
-                      if (isLocked) return;
-                      setDragState({
-                        id: item.id,
-                        startClientX: e.clientX,
-                        startClientY: e.clientY,
-                        origX: item.x,
-                        origY: item.y,
-                        width: cardW,
-                        height: cardH,
-                      });
-                    }}
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: cardW,
-                      height: cardH,
-                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                    }}
-                    className={`absolute bg-transparent ${
-                      isLocked ? "cursor-default" : "cursor-move"
-                    } flex items-center justify-center ${
-                      isSelected
-                        ? isLocked
-                          ? "outline outline-2 outline-amber-600 z-20"
-                          : "outline outline-2 outline-neutral-900 z-20"
-                        : "z-10"
-                    }`}
-                  >
-                    {crop && fitted ? (
                       <div
                         style={{
-                          position: "relative",
-                          width: fitted.fitW,
-                          height: fitted.fitH,
-                          overflow: "hidden",
+                          transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
                         }}
+                        className="w-full h-full flex items-center justify-center"
                       >
+                        <ArchSymbolGraphic
+                          symId={item.symbolId}
+                          text1={item.content}
+                          text2={item.text2}
+                          text3={item.text3}
+                          color={item.color}
+                          strokeWidth={item.strokeWidth || 2}
+                        />
+                      </div>
+
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: symW,
+                              origH: symH,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3 h-3 bg-blue-600 cursor-nwse-resize"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                // STICKY NOTE
+                if (item.type === "sticky") {
+                  const palette =
+                    STICKY_COLORS.find((c) => c.id === item.color) ||
+                    STICKY_COLORS[0];
+                  const sw = item.width || 216;
+                  const sh = item.height || 168;
+                  return (
+                    <div
+                      key={item.id}
+                      onPointerDown={(e) => {
+                        if (isDrawingOrPanningMode) return;
+                        e.stopPropagation();
+                        setSelectedId(item.id);
+                        if (isLocked) return;
+                        setDragState({
+                          id: item.id,
+                          startClientX: e.clientX,
+                          startClientY: e.clientY,
+                          origX: item.x,
+                          origY: item.y,
+                          width: sw,
+                          height: sh,
+                        });
+                      }}
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: sw,
+                        height: sh,
+                        opacity: op,
+                        transform: `rotate(${rot}deg)`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        backgroundColor: palette.bg,
+                        borderColor: isSelected ? "#171717" : palette.border,
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                      }}
+                      className="absolute border-2 shadow-md flex flex-col"
+                    >
+                      <div
+                        className={`flex justify-between items-center px-2.5 py-1.5 border-b border-black/10 ${
+                          isLocked ? "cursor-default" : "cursor-move"
+                        }`}
+                      >
+                        <span className="text-[10px] font-medium text-neutral-700 truncate">
+                          {item.authorName || "Tim"}
+                        </span>
+                        {isLocked && (
+                          <Lock size={11} className="text-amber-800 shrink-0" />
+                        )}
+                      </div>
+                      <textarea
+                        defaultValue={item.content || ""}
+                        placeholder="Tulis catatan di sini..."
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onBlur={(e) =>
+                          handleUpdateItemField(item.id, {
+                            content: e.target.value,
+                          })
+                        }
+                        className="flex-1 w-full p-2.5 bg-transparent text-xs text-neutral-900 resize-none focus:outline-none leading-relaxed select-text"
+                      />
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: sw,
+                              origH: sh,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                // FOTO POLOS TANPA FRAME
+                if (item.type === "image") {
+                  const cardW = item.width || 360;
+                  const cardH = item.height || 240;
+                  const crop = item.crop;
+                  const fitted =
+                    crop && crop.w > 0 && crop.h > 0
+                      ? computeFittedCropBox(cardW, cardH, crop.aspect || 1)
+                      : null;
+
+                  return (
+                    <div
+                      key={item.id}
+                      onPointerDown={(e) => {
+                        if (isDrawingOrPanningMode) return;
+                        e.stopPropagation();
+                        setSelectedId(item.id);
+                        if (isLocked) return;
+                        setDragState({
+                          id: item.id,
+                          startClientX: e.clientX,
+                          startClientY: e.clientY,
+                          origX: item.x,
+                          origY: item.y,
+                          width: cardW,
+                          height: cardH,
+                        });
+                      }}
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: cardW,
+                        height: cardH,
+                        opacity: op,
+                        transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                      }}
+                      className={`absolute bg-transparent ${
+                        isLocked ? "cursor-default" : "cursor-move"
+                      } flex items-center justify-center ${
+                        isSelected
+                          ? isLocked
+                            ? "outline outline-2 outline-amber-600"
+                            : "outline outline-2 outline-neutral-900"
+                          : ""
+                      }`}
+                    >
+                      {crop && fitted ? (
+                        <div
+                          style={{
+                            position: "relative",
+                            width: fitted.fitW,
+                            height: fitted.fitH,
+                            overflow: "hidden",
+                          }}
+                        >
+                          <img
+                            src={item.content}
+                            alt={item.title || "Whiteboard"}
+                            draggable={false}
+                            style={{
+                              position: "absolute",
+                              width: `${(100 / crop.w) * 100}%`,
+                              height: `${(100 / crop.h) * 100}%`,
+                              left: `${(-crop.x / crop.w) * 100}%`,
+                              top: `${(-crop.y / crop.h) * 100}%`,
+                              maxWidth: "none",
+                              maxHeight: "none",
+                            }}
+                            className="pointer-events-none block"
+                          />
+                        </div>
+                      ) : (
                         <img
                           src={item.content}
                           alt={item.title || "Whiteboard"}
                           draggable={false}
-                          style={{
-                            position: "absolute",
-                            width: `${(100 / crop.w) * 100}%`,
-                            height: `${(100 / crop.h) * 100}%`,
-                            left: `${(-crop.x / crop.w) * 100}%`,
-                            top: `${(-crop.y / crop.h) * 100}%`,
-                            maxWidth: "none",
-                            maxHeight: "none",
-                          }}
-                          className="pointer-events-none block"
+                          className="w-full h-full object-contain pointer-events-none block"
                         />
-                      </div>
-                    ) : (
-                      <img
-                        src={item.content}
-                        alt={item.title || "Whiteboard"}
-                        draggable={false}
-                        className="w-full h-full object-contain pointer-events-none block"
-                      />
-                    )}
+                      )}
 
-                    {/* Badge kecil gembok saat terkunci & tidak dipilih */}
-                    {isLocked && !isSelected && (
-                      <span
-                        title="Posisi foto terkunci"
-                        className="absolute top-1.5 right-1.5 bg-neutral-900/75 text-white p-1 rounded-sm pointer-events-none"
-                      >
-                        <Lock size={10} />
-                      </span>
-                    )}
+                      {isLocked && !isSelected && (
+                        <span className="absolute top-1.5 right-1.5 bg-neutral-900/75 text-white p-1 rounded-sm pointer-events-none">
+                          <Lock size={10} />
+                        </span>
+                      )}
 
-                    {/* Tombol aksi melayang saat foto diklik */}
-                    {isSelected && (
-                      <div
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className="absolute -top-8 right-0 bg-neutral-900 text-white px-1.5 py-0.5 flex items-center gap-1 shadow-md z-30 whitespace-nowrap"
-                      >
-                        <button
-                          type="button"
-                          title={
-                            isLocked
-                              ? "Buka Kunci Posisi Foto"
-                              : "Kunci Posisi Foto (Lock)"
-                          }
-                          onClick={() =>
-                            void handleUpdateItemField(item.id, {
-                              locked: !isLocked,
-                            })
-                          }
-                          className={`px-1.5 py-0.5 text-[10px] inline-flex items-center gap-1 cursor-pointer ${
-                            isLocked
-                              ? "bg-amber-500 text-neutral-950 font-semibold"
-                              : "hover:bg-neutral-700"
-                          }`}
-                        >
-                          {isLocked ? <Lock size={11} /> : <Unlock size={11} />}
-                          <span>{isLocked ? "Terkunci" : "Lock"}</span>
-                        </button>
-                        {!isLocked && (
-                          <>
-                            <button
-                              type="button"
-                              title="Crop / Potong Foto"
-                              onClick={() => setCropTargetItem(item)}
-                              className="hover:bg-neutral-700 p-1 cursor-pointer"
-                            >
-                              <Crop size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              title="Hapus Foto"
-                              onClick={() => handleDeleteItem(item.id)}
-                              className="hover:bg-rose-600 p-1 cursor-pointer"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    )}
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: cardW,
+                              origH: cardH,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
+                        />
+                      )}
+                    </div>
+                  );
+                }
 
-                    {isSelected && !isLocked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setResizeState({
-                            id: item.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origW: cardW,
-                            origH: cardH,
-                          });
-                        }}
-                        className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
-                      />
-                    )}
-                  </div>
-                );
-              }
-
-              // TEKS JUDUL / CATATAN
-              const tw = item.width || 220;
-              const th = item.height || 42;
-              return (
-                <div
-                  key={item.id}
-                  onPointerDown={(e) => {
-                    if (isDrawingOrPanningMode) return;
-                    e.stopPropagation();
-                    setSelectedId(item.id);
-                    if (isLocked) return;
-                    setDragState({
-                      id: item.id,
-                      startClientX: e.clientX,
-                      startClientY: e.clientY,
-                      origX: item.x,
-                      origY: item.y,
-                      width: tw,
-                      height: th,
-                    });
-                  }}
-                  style={{
-                    left: item.x,
-                    top: item.y,
-                    minWidth: 180,
-                    pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                  }}
-                  className={`absolute px-2 py-1 border ${
-                    isLocked ? "cursor-default" : "cursor-move"
-                  } ${
-                    isSelected
-                      ? "border-neutral-900 bg-white/90 z-20"
-                      : "border-transparent hover:border-neutral-300 z-10"
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5">
+                // TEKS JUDUL
+                const tw = item.width || 220;
+                const th = item.height || 42;
+                return (
+                  <div
+                    key={item.id}
+                    onPointerDown={(e) => {
+                      if (isDrawingOrPanningMode) return;
+                      e.stopPropagation();
+                      setSelectedId(item.id);
+                      if (isLocked) return;
+                      setDragState({
+                        id: item.id,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        origX: item.x,
+                        origY: item.y,
+                        width: tw,
+                        height: th,
+                      });
+                    }}
+                    style={{
+                      left: item.x,
+                      top: item.y,
+                      minWidth: 160,
+                      opacity: op,
+                      transform: `rotate(${rot}deg)`,
+                      zIndex: isSelected ? 800 : zIdx,
+                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                    }}
+                    className={`absolute px-2 py-1 border ${
+                      isLocked ? "cursor-default" : "cursor-move"
+                    } ${
+                      isSelected
+                        ? "border-neutral-900 bg-white/80"
+                        : "border-transparent hover:border-neutral-300"
+                    }`}
+                  >
                     <input
                       type="text"
-                      defaultValue={item.content || "Judul"}
+                      value={item.content || ""}
                       onPointerDown={(e) => e.stopPropagation()}
-                      onBlur={(e) =>
-                        handleUpdateItemField(item.id, {
+                      onChange={(e) =>
+                        void handleUpdateItemField(item.id, {
                           content: e.target.value,
                         })
                       }
-                      className="text-lg font-semibold text-neutral-900 bg-transparent focus:outline-none select-text"
+                      style={{
+                        fontSize: `${item.fontSize || 20}px`,
+                        color: item.color || "#171717",
+                      }}
+                      className="font-bold bg-transparent focus:outline-none select-text"
                     />
-                    {isSelected && (
-                      <button
-                        type="button"
-                        title={isLocked ? "Buka Kunci Posisi" : "Kunci Posisi"}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() =>
-                          void handleUpdateItemField(item.id, {
-                            locked: !isLocked,
-                          })
-                        }
-                        className={`p-0.5 cursor-pointer ${
-                          isLocked
-                            ? "text-amber-700"
-                            : "text-neutral-400 hover:text-neutral-900"
-                        }`}
-                      >
-                        {isLocked ? <Lock size={13} /> : <Unlock size={13} />}
-                      </button>
-                    )}
-                    {isSelected && !isLocked && (
-                      <button
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => handleDeleteItem(item.id)}
-                        className="text-neutral-400 hover:text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
 
-            {/* GARIS PANDUAN RATA TENGAH & RATA SAMPING OTOMATIS */}
-            {activeGuides.map((g, idx) =>
-              g.axis === "x" ? (
-                <div
-                  key={`gx-${idx}`}
-                  style={{
-                    left: g.pos,
-                    top: -2000,
-                    width: 1.5,
-                    height: 5000,
-                    pointerEvents: "none",
-                  }}
-                  className="absolute bg-sky-500/85 z-40"
-                />
-              ) : (
-                <div
-                  key={`gy-${idx}`}
-                  style={{
-                    left: -2000,
-                    top: g.pos,
-                    width: 6000,
-                    height: 1.5,
-                    pointerEvents: "none",
-                  }}
-                  className="absolute bg-sky-500/85 z-40"
-                />
-              )
-            )}
-
-            {/* LAYER 3: CORETAN PENA */}
-            <svg
-              className="absolute top-0 left-0 overflow-visible z-30"
-              width="1"
-              height="1"
-              style={{ pointerEvents: "none" }}
-            >
-              {strokes.map((s) => (
-                <path
-                  key={s.id}
-                  d={pointsToSvgPath(s.points || [])}
-                  fill="none"
-                  stroke={s.color || "#dc2626"}
-                  strokeWidth={s.strokeWidth || 3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{
-                    pointerEvents: tool === "eraser" ? "stroke" : "none",
-                    cursor: tool === "eraser" ? "pointer" : "default",
-                  }}
-                  onPointerDown={(e) => {
-                    if (tool === "eraser") {
-                      e.stopPropagation();
-                      handleDeleteItem(s.id);
-                    }
-                  }}
-                />
-              ))}
-              {activeStroke && (
-                <path
-                  d={pointsToSvgPath(activeStroke)}
-                  fill="none"
-                  stroke={penColor}
-                  strokeWidth={penWidth}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+              {/* GARIS PANDUAN RATA TENGAH & TEPI OTOMATIS */}
+              {activeGuides.map((g, idx) =>
+                g.axis === "x" ? (
+                  <div
+                    key={`gx-${idx}`}
+                    style={{
+                      left: g.pos,
+                      top: -2000,
+                      width: 1.5,
+                      height: 5000,
+                      pointerEvents: "none",
+                    }}
+                    className="absolute bg-sky-500/85 z-[850]"
+                  />
+                ) : (
+                  <div
+                    key={`gy-${idx}`}
+                    style={{
+                      left: -2000,
+                      top: g.pos,
+                      width: 6000,
+                      height: 1.5,
+                      pointerEvents: "none",
+                    }}
+                    className="absolute bg-sky-500/85 z-[850]"
+                  />
+                )
               )}
-            </svg>
+
+              {/* LAYER 3: CORETAN PENA */}
+              <svg
+                className="absolute top-0 left-0 overflow-visible z-[900]"
+                width="1"
+                height="1"
+                style={{ pointerEvents: "none" }}
+              >
+                {strokes.map((s) => (
+                  <path
+                    key={s.id}
+                    d={pointsToSvgPath(s.points || [])}
+                    fill="none"
+                    stroke={s.color || "#dc2626"}
+                    strokeWidth={s.strokeWidth || 3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{
+                      pointerEvents: tool === "eraser" ? "stroke" : "none",
+                      cursor: tool === "eraser" ? "pointer" : "default",
+                    }}
+                    onPointerDown={(e) => {
+                      if (tool === "eraser") {
+                        e.stopPropagation();
+                        handleDeleteItem(s.id);
+                      }
+                    }}
+                  />
+                ))}
+                {activeStroke && (
+                  <path
+                    d={pointsToSvgPath(activeStroke)}
+                    fill="none"
+                    stroke={penColor}
+                    strokeWidth={penWidth}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </svg>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* MODAL INSERT SYMBOL GAMBAR KERJA (LAYOUT SKP STYLE) */}
-      {showSymbolModal && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-white border border-neutral-200 w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
-            <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
-              <div>
-                <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 flex items-center gap-2">
-                  <Compass size={16} /> Insert Symbol Gambar Kerja
-                </h4>
-                <p className="text-[11px] text-neutral-500 mt-0.5">
-                  Pilih simbol arah pandang, sirkulasi, elevasi, potongan, atau
-                  detail untuk ditempel ke lembar
-                </p>
-              </div>
+        {/* ================================================================ */}
+        {/* PANEL PROPERTI PRO (KANAN) — GAYA CORELDRAW / SKETCHUP LAYOUT    */}
+        {/* ================================================================ */}
+        {showInspector && (
+          <aside className="w-72 bg-white border-l border-neutral-200 flex flex-col shrink-0 z-30 overflow-y-auto">
+            <div className="px-4 py-3 border-b border-neutral-200 flex justify-between items-center bg-neutral-50">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-800 flex items-center gap-1.5">
+                <Sliders size={13} /> Properti Objek
+              </span>
               <button
                 type="button"
-                onClick={() => setShowSymbolModal(false)}
+                onClick={() => setShowInspector(false)}
                 className="text-neutral-400 hover:text-neutral-900 cursor-pointer"
               >
-                <X size={18} />
+                <X size={15} />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-neutral-50 border border-neutral-200 p-3.5">
-              <div>
-                <label className="block text-[11px] font-medium text-neutral-700 mb-1">
-                  Label / Kode Simbol (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={symbolLabelInput}
-                  onChange={(e) => setSymbolLabelInput(e.target.value)}
-                  placeholder="Contoh: A, ±0.00, VIEW 02, D1"
-                  className="w-full px-3 py-1.5 bg-white border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900"
-                />
+            {!selectedItem ? (
+              <div className="p-5 text-xs text-neutral-500 space-y-3">
+                <p className="font-medium text-neutral-800">
+                  Belum ada objek dipilih.
+                </p>
+                <p className="leading-relaxed">
+                  Klik salah satu <strong>Simbol</strong>, <strong>Foto</strong>
+                  , <strong>Teks</strong>, atau <strong>Sticky Note</strong> di
+                  kanvas untuk mengedit tulisan, warna, ketebalan garis, rotasi,
+                  layer, atau perataan presisi.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowSymbolModal(true)}
+                  className="w-full py-2 px-3 bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Compass size={14} /> Buka Scrapbook Simbol
+                </button>
               </div>
-              <div>
-                <label className="block text-[11px] font-medium text-neutral-700 mb-1">
-                  Warna Simbol
-                </label>
-                <div className="flex items-center gap-2">
-                  {[
-                    { hex: "#171717", label: "Hitam" },
-                    { hex: "#dc2626", label: "Merah" },
-                    { hex: "#2563eb", label: "Biru" },
-                    { hex: "#059669", label: "Hijau" },
-                  ].map((c) => (
+            ) : (
+              <div className="p-4 space-y-4 text-xs">
+                {/* TIPE & AKSI CEPAT */}
+                <div className="space-y-2 pb-3 border-b border-neutral-200">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500">
+                      {selectedItem.type === "symbol"
+                        ? getSymbolDef(selectedItem.symbolId).label
+                        : selectedItem.type === "image"
+                        ? "Foto / Render"
+                        : selectedItem.type === "text"
+                        ? "Teks Judul"
+                        : selectedItem.type === "sticky"
+                        ? "Sticky Note"
+                        : "Frame Zona"}
+                    </span>
                     <button
-                      key={c.hex}
                       type="button"
-                      title={c.label}
-                      onClick={() => setSymbolColorInput(c.hex)}
-                      style={{ backgroundColor: c.hex }}
-                      className={`w-6 h-6 rounded-full cursor-pointer border-2 ${
-                        symbolColorInput === c.hex
-                          ? "border-neutral-900 scale-110 ring-1 ring-neutral-400"
-                          : "border-white shadow-sm"
+                      onClick={() =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          locked: !selectedItem.locked,
+                        })
+                      }
+                      className={`px-2 py-1 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+                        selectedItem.locked
+                          ? "bg-amber-500 text-neutral-950 border-amber-500 font-semibold"
+                          : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
                       }`}
+                    >
+                      {selectedItem.locked ? (
+                        <Lock size={11} />
+                      ) : (
+                        <Unlock size={11} />
+                      )}
+                      {selectedItem.locked ? "Terkunci" : "Lock"}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleDuplicateItem(selectedItem)}
+                      className="py-1.5 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-[10px] uppercase tracking-wider font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Copy size={11} /> Duplikat
+                    </button>
+                    {selectedItem.type === "image" && !selectedItem.locked ? (
+                      <button
+                        type="button"
+                        onClick={() => setCropTargetItem(selectedItem)}
+                        className="py-1.5 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-[10px] uppercase tracking-wider font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Crop size={11} /> Crop Foto
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!!selectedItem.locked}
+                        onClick={() => void handleDeleteItem(selectedItem.id)}
+                        className="py-1.5 px-2 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] uppercase tracking-wider font-medium inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        <Trash2 size={11} /> Hapus
+                      </button>
+                    )}
+                  </div>
+                  {selectedItem.type === "image" && !selectedItem.locked && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteItem(selectedItem.id)}
+                      className="w-full py-1.5 px-2 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] uppercase tracking-wider font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 size={11} /> Hapus Foto
+                    </button>
+                  )}
+                </div>
+
+                {/* EDIT TULISAN DI DALAM SIMBOL (1–3 KOLOM OTOMATIS) */}
+                {selectedItem.type === "symbol" &&
+                  (() => {
+                    const sDef = getSymbolDef(selectedItem.symbolId);
+                    return (
+                      <div className="space-y-2.5 pb-3 border-b border-neutral-200">
+                        <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                          Edit Tulisan Simbol
+                        </span>
+                        {sDef.text3Label && (
+                          <div>
+                            <label className="block text-[10px] text-neutral-500 mb-0.5">
+                              {sDef.text3Label}
+                            </label>
+                            <input
+                              type="text"
+                              value={selectedItem.text3 || ""}
+                              onChange={(e) =>
+                                void handleUpdateItemField(selectedItem.id, {
+                                  text3: e.target.value,
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900 select-text"
+                            />
+                          </div>
+                        )}
+                        {sDef.text1Label && (
+                          <div>
+                            <label className="block text-[10px] text-neutral-500 mb-0.5">
+                              {sDef.text1Label}
+                            </label>
+                            <input
+                              type="text"
+                              value={selectedItem.content || ""}
+                              onChange={(e) =>
+                                void handleUpdateItemField(selectedItem.id, {
+                                  content: e.target.value,
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900 select-text"
+                            />
+                          </div>
+                        )}
+                        {sDef.text2Label && (
+                          <div>
+                            <label className="block text-[10px] text-neutral-500 mb-0.5">
+                              {sDef.text2Label}
+                            </label>
+                            <input
+                              type="text"
+                              value={selectedItem.text2 || ""}
+                              onChange={(e) =>
+                                void handleUpdateItemField(selectedItem.id, {
+                                  text2: e.target.value,
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs focus:outline-none focus:border-neutral-900 select-text"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {/* WARNA & KETEBALAN GARIS (SIMBOL & TEKS) */}
+                {(selectedItem.type === "symbol" ||
+                  selectedItem.type === "text") && (
+                  <div className="space-y-2.5 pb-3 border-b border-neutral-200">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                      Warna &amp; Gaya
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {QUICK_PRO_COLORS.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              color: hex,
+                            })
+                          }
+                          style={{ backgroundColor: hex }}
+                          className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                            (selectedItem.color || "#171717").toLowerCase() ===
+                            hex
+                              ? "border-neutral-900 scale-110 ring-1 ring-neutral-400"
+                              : "border-neutral-300"
+                          }`}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={normalizeColorToHex(
+                          selectedItem.color || "#171717",
+                          "#171717"
+                        )}
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            color: e.target.value,
+                          })
+                        }
+                        className="w-6 h-6 p-0 border border-neutral-300 bg-white cursor-pointer ml-auto"
+                      />
+                    </div>
+
+                    {selectedItem.type === "symbol" && (
+                      <div>
+                        <div className="flex justify-between text-[10px] text-neutral-500 mb-0.5">
+                          <span>Ketebalan Garis</span>
+                          <span>{selectedItem.strokeWidth || 2}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="1"
+                          max="5"
+                          step="0.5"
+                          value={selectedItem.strokeWidth || 2}
+                          onChange={(e) =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              strokeWidth: Number(e.target.value),
+                            })
+                          }
+                          className="w-full accent-neutral-900 cursor-pointer"
+                        />
+                      </div>
+                    )}
+
+                    {selectedItem.type === "text" && (
+                      <div>
+                        <div className="flex justify-between text-[10px] text-neutral-500 mb-0.5">
+                          <span>Ukuran Font</span>
+                          <span>{selectedItem.fontSize || 20}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="11"
+                          max="64"
+                          value={selectedItem.fontSize || 20}
+                          onChange={(e) =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              fontSize: Number(e.target.value),
+                            })
+                          }
+                          className="w-full accent-neutral-900 cursor-pointer"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* WARNA STICKY NOTE */}
+                {selectedItem.type === "sticky" && (
+                  <div className="space-y-2 pb-3 border-b border-neutral-200">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                      Warna Catatan
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {STICKY_COLORS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              color: c.id,
+                            })
+                          }
+                          style={{ backgroundColor: c.bg }}
+                          className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                            selectedItem.color === c.id
+                              ? "border-neutral-900 scale-110"
+                              : "border-neutral-300"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* TRANSFORMASI PRESISI (X, Y, W, H, ROTASI, FLIP, OPACITY) */}
+                <div className="space-y-2.5 pb-3 border-b border-neutral-200">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                    Posisi, Ukuran &amp; Rotasi
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-neutral-500">
+                        X (px)
+                      </label>
+                      <input
+                        type="number"
+                        disabled={!!selectedItem.locked}
+                        value={Math.round(selectedItem.x || 0)}
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            x: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="w-full px-2 py-1 border border-neutral-300 text-xs disabled:bg-neutral-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-neutral-500">
+                        Y (px)
+                      </label>
+                      <input
+                        type="number"
+                        disabled={!!selectedItem.locked}
+                        value={Math.round(selectedItem.y || 0)}
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            y: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="w-full px-2 py-1 border border-neutral-300 text-xs disabled:bg-neutral-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-neutral-500">
+                        Lebar (W)
+                      </label>
+                      <input
+                        type="number"
+                        disabled={!!selectedItem.locked}
+                        value={Math.round(selectedItem.width || 0)}
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            width: Math.max(36, Number(e.target.value) || 36),
+                          })
+                        }
+                        className="w-full px-2 py-1 border border-neutral-300 text-xs disabled:bg-neutral-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-neutral-500">
+                        Tinggi (H)
+                      </label>
+                      <input
+                        type="number"
+                        disabled={!!selectedItem.locked}
+                        value={Math.round(selectedItem.height || 0)}
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            height: Math.max(36, Number(e.target.value) || 36),
+                          })
+                        }
+                        className="w-full px-2 py-1 border border-neutral-300 text-xs disabled:bg-neutral-100"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Rotasi + Flip */}
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center text-[10px] text-neutral-500">
+                      <span>Rotasi</span>
+                      <span>{selectedItem.rotation || 0}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="359"
+                      disabled={!!selectedItem.locked}
+                      value={selectedItem.rotation || 0}
+                      onChange={(e) =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          rotation: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-neutral-900 cursor-pointer"
                     />
-                  ))}
-                  <input
-                    type="color"
-                    value={symbolColorInput}
-                    onChange={(e) => setSymbolColorInput(e.target.value)}
-                    className="w-7 h-7 p-0 border border-neutral-300 bg-white cursor-pointer ml-auto"
-                  />
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        disabled={!!selectedItem.locked}
+                        onClick={() =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            rotation: ((selectedItem.rotation || 0) + 90) % 360,
+                          })
+                        }
+                        className="py-1 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        <RotateCw size={11} /> +90°
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!!selectedItem.locked}
+                        onClick={() =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            flipX: !selectedItem.flipX,
+                          })
+                        }
+                        className={`py-1 border text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${
+                          selectedItem.flipX
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white border-neutral-300 hover:bg-neutral-100"
+                        }`}
+                      >
+                        <FlipHorizontal size={11} /> Flip H
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!!selectedItem.locked}
+                        onClick={() =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            flipY: !selectedItem.flipY,
+                          })
+                        }
+                        className={`py-1 border text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${
+                          selectedItem.flipY
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white border-neutral-300 hover:bg-neutral-100"
+                        }`}
+                      >
+                        <FlipVertical size={11} /> Flip V
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Opacity */}
+                  <div>
+                    <div className="flex justify-between text-[10px] text-neutral-500 mb-0.5">
+                      <span>Transparansi (Opacity)</span>
+                      <span>
+                        {Math.round(
+                          (typeof selectedItem.opacity === "number"
+                            ? selectedItem.opacity
+                            : 1) * 100
+                        )}
+                        %
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.1"
+                      max="1"
+                      step="0.05"
+                      value={
+                        typeof selectedItem.opacity === "number"
+                          ? selectedItem.opacity
+                          : 1
+                      }
+                      onChange={(e) =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          opacity: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-neutral-900 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* LAYER ORDERING (SUSUNAN TUMPUKAN) */}
+                {selectedItem.type !== "frame" && (
+                  <div className="space-y-2 pb-3 border-b border-neutral-200">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                      Urutan Layer (Tumpukan)
+                    </span>
+                    <div className="grid grid-cols-4 gap-1">
+                      <button
+                        type="button"
+                        title="Paling Depan (Bring to Front)"
+                        onClick={() =>
+                          void handleLayerOrder(selectedItem, "front")
+                        }
+                        className="py-1.5 border border-neutral-300 hover:bg-neutral-100 flex justify-center cursor-pointer"
+                      >
+                        <ArrowUpToLine size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Maju 1 Layer"
+                        onClick={() =>
+                          void handleLayerOrder(selectedItem, "up")
+                        }
+                        className="py-1.5 border border-neutral-300 hover:bg-neutral-100 flex justify-center cursor-pointer"
+                      >
+                        <ChevronUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Mundur 1 Layer"
+                        onClick={() =>
+                          void handleLayerOrder(selectedItem, "down")
+                        }
+                        className="py-1.5 border border-neutral-300 hover:bg-neutral-100 flex justify-center cursor-pointer"
+                      >
+                        <ChevronDown size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Paling Belakang (Send to Back)"
+                        onClick={() =>
+                          void handleLayerOrder(selectedItem, "back")
+                        }
+                        className="py-1.5 border border-neutral-300 hover:bg-neutral-100 flex justify-center cursor-pointer"
+                      >
+                        <ArrowDownToLine size={13} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* ALIGN TO SHEET (RATA KERTAS ALA CORELDRAW / PPTX) */}
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                    Ratakankan ke Lembar Kertas
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleAlignItemToSheet(selectedItem, "left")
+                      }
+                      className="py-1.5 border border-neutral-300 hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
+                    >
+                      Kiri
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleAlignItemToSheet(selectedItem, "centerX")
+                      }
+                      className="py-1.5 border border-neutral-300 hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
+                    >
+                      Tengah H
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleAlignItemToSheet(selectedItem, "right")
+                      }
+                      className="py-1.5 border border-neutral-300 hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
+                    >
+                      Kanan
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleAlignItemToSheet(selectedItem, "top")
+                      }
+                      className="py-1.5 border border-neutral-300 hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
+                    >
+                      Atas
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleAlignItemToSheet(selectedItem, "centerY")
+                      }
+                      className="py-1.5 border border-neutral-300 hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
+                    >
+                      Tengah V
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleAlignItemToSheet(selectedItem, "bottom")
+                      }
+                      className="py-1.5 border border-neutral-300 hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
+                    >
+                      Bawah
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
+          </aside>
+        )}
+      </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {ARCH_SYMBOL_DEFS.map((sym) => (
-                <button
-                  key={sym.id}
-                  type="button"
-                  onClick={() => void handleInsertArchSymbol(sym.id)}
-                  className="p-3 border border-neutral-200 hover:border-neutral-900 bg-white hover:bg-neutral-50 text-left flex flex-col justify-between gap-2 cursor-pointer transition-all"
-                >
-                  <div className="h-16 w-full flex items-center justify-center bg-neutral-50/70 p-1">
-                    <ArchSymbolGraphic
-                      symId={sym.id}
-                      labelText={
-                        symbolLabelInput.trim() || sym.defaultText
-                      }
-                      color={symbolColorInput}
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[9px] uppercase tracking-wider text-neutral-400 block">
-                      {sym.category}
-                    </span>
-                    <span className="text-xs font-semibold text-neutral-900 block leading-snug">
-                      {sym.label}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+      {/* MODAL SCRAPBOOK SIMBOL ARSITEKTUR */}
+      {showSymbolModal && (
+        <SymbolPickerModal
+          onInsert={handleInsertArchSymbol}
+          onClose={() => setShowSymbolModal(false)}
+        />
       )}
 
       {/* MODAL EDIT COVER & WARNA BACKGROUND BEBAS */}
@@ -4131,7 +4335,8 @@ export default function ProjectWhiteboard({
                   onChange={(e) => setSaveAsStudioDefault(e.target.checked)}
                   className="accent-neutral-900 cursor-pointer"
                 />
-                Jadikan warna ini sebagai default otomatis untuk semua proyek lain
+                Jadikan warna ini sebagai default otomatis untuk semua proyek
+                lain
               </label>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200">
