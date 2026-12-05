@@ -1633,6 +1633,16 @@ export default function App() {
       >
         {showIntro && (
           <IntroLoader
+            maxSlides={15}
+            firstImage={
+              (
+                filteredPortfolio.find(
+                  (p: any) =>
+                    (p.name || "").toLowerCase().indexOf("slow bar") !== -1 ||
+                    (p.name || "").toLowerCase().indexOf("aksen") !== -1
+                ) || {}
+              ).cover
+            }
             images={filteredPortfolio.reduce((acc: string[], p: any) => {
               if (p.cover) acc.push(p.cover);
               if (Array.isArray(p.gallery)) {
