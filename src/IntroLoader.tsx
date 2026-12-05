@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 
 interface IntroLoaderProps {
-  /** Daftar URL foto proyek dari App.tsx */
+  /** Daftar semua URL foto portofolio dari App.tsx */
   images?: string[];
   /** Callback saat animasi selesai */
   onComplete: () => void;
@@ -20,6 +20,15 @@ const FALLBACK_IMAGES = [
   "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1400&q=80",
 ];
 
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 type Phase = "box" | "flash" | "expand" | "exit" | "done";
 
 export default function IntroLoader({
@@ -27,8 +36,15 @@ export default function IntroLoader({
   onComplete,
   forcePlay = false,
 }: IntroLoaderProps) {
-  const slides =
-    images && images.length >= 3 ? images.slice(0, 6) : FALLBACK_IMAGES;
+  // Acak seluruh foto portofolio dan ambil maksimal 8 foto agar ritme flash tetap artistik
+  const slides = useMemo(() => {
+    const valid = (images || []).filter(
+      (url) => typeof url === "string" && url.trim().length > 0
+    );
+    const unique = Array.from(new Set(valid));
+    const source = unique.length >= 3 ? unique : FALLBACK_IMAGES;
+    return shuffleArray(source).slice(0, 8);
+  }, [images]);
 
   const [phase, setPhase] = useState<Phase>("box");
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
@@ -40,7 +56,6 @@ export default function IntroLoader({
       return;
     }
 
-    // Preload logo & semua foto proyek agar transisi mulus tanpa kedip
     const logoImg = new window.Image();
     logoImg.src = STUDIO_LOGO_URL;
     slides.forEach((src) => {
@@ -51,8 +66,8 @@ export default function IntroLoader({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    // Fase 1 -> 2: Kotak krem expand, mulai rapid flash foto
-    const tFlash = setTimeout(() => setPhase("flash"), 800);
+    const flashSpeed = slides.length > 6 ? 170 : 210;
+    const tFlash = setTimeout(() => setPhase("flash"), 750);
 
     let flashInterval: ReturnType<typeof setInterval> | null = null;
     const tStartInterval = setTimeout(() => {
@@ -64,18 +79,16 @@ export default function IntroLoader({
         } else if (flashInterval) {
           clearInterval(flashInterval);
         }
-      }, 210);
-    }, 820);
+      }, flashSpeed);
+    }, 780);
 
-    // Fase 2 -> 3: Foto terakhir expand full-screen + logo & monogram muncul
-    const expandDelay = 800 + slides.length * 210 + 180;
+    const expandDelay = 750 + slides.length * flashSpeed + 160;
     const tExpand = setTimeout(() => {
       if (flashInterval) clearInterval(flashInterval);
       setActiveSlideIdx(slides.length - 1);
       setPhase("expand");
     }, expandDelay);
 
-    // Fase 3 -> 4: Fade out halus masuk ke website utama
     const tExit = setTimeout(() => setPhase("exit"), expandDelay + 1150);
 
     const tDone = setTimeout(() => {
@@ -94,7 +107,7 @@ export default function IntroLoader({
       if (flashInterval) clearInterval(flashInterval);
       document.body.style.overflow = prevOverflow;
     };
-  }, [forcePlay]);
+  }, [forcePlay, slides]);
 
   if (phase === "done") return null;
 
@@ -113,7 +126,7 @@ export default function IntroLoader({
       }`}
       style={{ backgroundColor: "#141414" }}
     >
-      {/* FASE 1: Kotak krem di tengah melebar penuh + Logo Asli Atelier Duasisi */}
+      {/* FASE 1: Kotak krem melebar + Logo Asli Atelier Duasisi */}
       <div
         className="absolute inset-0 flex items-center justify-center transition-all duration-700 ease-[cubic-bezier(0.76,0,0.24,1)]"
         style={{
@@ -122,7 +135,6 @@ export default function IntroLoader({
             phase === "box" ? "inset(40% 44% 40% 44%)" : "inset(0% 0% 0% 0%)",
         }}
       >
-        {/* Logo muncul di tengah saat fase awal box */}
         <img
           src={STUDIO_LOGO_URL}
           alt="Atelier Duasisi"
@@ -131,7 +143,7 @@ export default function IntroLoader({
           }`}
         />
 
-        {/* Header Editorial + Logo Asli saat fase flash */}
+        {/* Header Editorial saat fase flash */}
         <div
           className={`absolute top-6 left-6 right-6 flex justify-between items-center border-b border-neutral-900/20 pb-3 transition-opacity duration-500 ${
             phase === "flash" ? "opacity-100" : "opacity-0"
@@ -152,7 +164,7 @@ export default function IntroLoader({
           </span>
         </div>
 
-        {/* FASE 2 & 3: Rapid Flash Foto -> Expand Full-Screen */}
+        {/* FASE 2 & 3: Rapid Flash Foto Portofolio -> Expand Full-Screen */}
         <div
           className="relative overflow-hidden bg-neutral-900 transition-all duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
           style={{
@@ -166,7 +178,7 @@ export default function IntroLoader({
             <img
               key={src + idx}
               src={src}
-              alt="Atelier Duasisi"
+              alt="Atelier Duasisi Portfolio"
               className="absolute inset-0 w-full h-full object-cover"
               style={{
                 opacity: idx === activeSlideIdx ? 1 : 0,
@@ -178,14 +190,12 @@ export default function IntroLoader({
             />
           ))}
 
-          {/* Overlay gelap tipis agar logo & tipografi putih terbaca tegas */}
           <div
             className={`absolute inset-0 bg-black/35 transition-opacity duration-700 ${
               isExpanded ? "opacity-100" : "opacity-0"
             }`}
           />
 
-          {/* Bingkai Editorial + Logo Asli Atelier Duasisi (Putih) di Tengah */}
           <div
             className={`absolute inset-6 md:inset-10 border border-white/25 pointer-events-none flex flex-col justify-between p-5 md:p-8 text-white transition-all duration-700 ${
               isExpanded ? "opacity-100 scale-100" : "opacity-0 scale-95"
@@ -236,7 +246,10 @@ export default function IntroLoader({
           }`}
         >
           <span>
-            0{Math.min(activeSlideIdx + 1, slides.length)} / 0{slides.length}
+            {Math.min(activeSlideIdx + 1, slides.length) < 10
+              ? `0${Math.min(activeSlideIdx + 1, slides.length)}`
+              : Math.min(activeSlideIdx + 1, slides.length)}{" "}
+            / {slides.length < 10 ? `0${slides.length}` : slides.length}
           </span>
           <span>Click anywhere to skip</span>
         </div>
