@@ -3093,2402 +3093,2429 @@ export default function ProjectWhiteboard({
   for (let i = 0; i < pageCount; i++) pageIndices.push(i);
   const totalPdfSheets = pageCount + (includeCoverPage ? 1 : 0);
 
-  // === LANJUT BAGIAN 2 DI BAWAH BARIS INI ===return (
-  <div
-    className="fixed inset-0 z-50 bg-neutral-100 flex flex-col font-sans select-none"
-    onDragOver={handleExternalDragOver}
-    onDragLeave={handleExternalDragLeave}
-    onDrop={handleExternalDrop}
-  >
-    <input
-      ref={fileInputRef}
-      type="file"
-      accept="image/*"
-      multiple
-      className="hidden"
-      onChange={(e) => {
-        const files = Array.from(e.target.files || []);
-        if (files.length > 0) void handleImageFiles(files);
-        e.target.value = "";
-      }}
-    />
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-neutral-100 flex flex-col font-sans select-none"
+      onDragOver={handleExternalDragOver}
+      onDragLeave={handleExternalDragLeave}
+      onDrop={handleExternalDrop}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          if (files.length > 0) void handleImageFiles(files);
+          e.target.value = "";
+        }}
+      />
 
-    {/* HEADER ATAS */}
-    <div className="bg-white border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap justify-between items-center gap-2 z-30 shadow-sm">
-      <div className="flex items-center gap-2.5">
-        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
-              Whiteboard Pro
-            </span>
-            <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 border border-neutral-200 text-neutral-600 hidden sm:inline">
-              {project.status} ({project.progress}%)
-            </span>
+      {/* HEADER ATAS */}
+      <div className="bg-white border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap justify-between items-center gap-2 z-30 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                Whiteboard Pro
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 border border-neutral-200 text-neutral-600 hidden sm:inline">
+                {project.status} ({project.progress}%)
+              </span>
+            </div>
+            <h3 className="text-sm font-semibold text-neutral-900 leading-tight">
+              {project.name}
+            </h3>
           </div>
-          <h3 className="text-sm font-semibold text-neutral-900 leading-tight">
-            {project.name}
-          </h3>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        {/* Undo / Redo (juga aktif lewat 2-Finger Tap & 3-Finger Tap di iPad) */}
-        <div className="flex items-center border border-neutral-300 bg-white">
-          <button
-            type="button"
-            disabled={undoStack.length === 0}
-            onClick={() => void handleUndo()}
-            title="Undo (Ctrl+Z / Ketuk 2 jari iPad)"
-            className="p-1.5 hover:bg-neutral-100 text-neutral-700 cursor-pointer disabled:opacity-30"
-          >
-            <Undo2 size={14} />
-          </button>
-          <button
-            type="button"
-            disabled={redoStack.length === 0}
-            onClick={() => void handleRedo()}
-            title="Redo (Ctrl+Y / Ketuk 3 jari iPad)"
-            className="p-1.5 border-l border-neutral-200 hover:bg-neutral-100 text-neutral-700 cursor-pointer disabled:opacity-30"
-          >
-            <Redo2 size={14} />
-          </button>
         </div>
 
-        <select
-          value={imageQuality}
-          onChange={(e) => setImageQuality(e.target.value as ImageQualityMode)}
-          className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 font-medium cursor-pointer"
-        >
-          <option value="hd">Foto: HD</option>
-          <option value="original">Foto: Original</option>
-          <option value="standard">Foto: Standar</option>
-        </select>
-
-        <button
-          type="button"
-          onClick={() => setSmartAlignEnabled(!smartAlignEnabled)}
-          className={`px-2 py-1.5 text-[10px] uppercase tracking-wider border cursor-pointer ${
-            smartAlignEnabled
-              ? "bg-sky-700 text-white border-sky-700 font-semibold"
-              : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
-          }`}
-        >
-          Rata
-        </button>
-
-        <div className="flex items-center border border-neutral-300 bg-white">
-          <button
-            type="button"
-            onClick={handleToggleCover}
-            className={`px-2 py-1.5 text-[10px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer ${
-              includeCoverPage
-                ? "bg-neutral-900 text-white font-semibold"
-                : "bg-white text-neutral-600 hover:bg-neutral-100"
-            }`}
-          >
-            <FileText size={12} /> Cover
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCoverModal(true)}
-            className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-neutral-700 hover:bg-neutral-100 border-l border-neutral-300 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <span
-              style={{ backgroundColor: safeCoverBg }}
-              className="w-3 h-3 rounded-full border border-neutral-400 shrink-0"
-            />
-            <Edit2 size={11} />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setSnapToGrid(!snapToGrid)}
-          className={`px-2 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
-            snapToGrid
-              ? "bg-neutral-900 text-white border-neutral-900"
-              : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
-          }`}
-        >
-          <Grid size={12} />
-        </button>
-
-        <button
-          type="button"
-          onClick={handleAutoArrangePhotosGrid}
-          title="Rapikan foto ke grid"
-          className="px-2 py-1.5 text-[10px] uppercase tracking-wider border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 inline-flex items-center gap-1 cursor-pointer"
-        >
-          <LayoutGrid size={12} />
-        </button>
-
-        <select
-          value={paperSize}
-          onChange={(e) => handleChangePaperSize(e.target.value as PaperSizeId)}
-          className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 cursor-pointer"
-        >
-          <option value="a4">A4</option>
-          <option value="a3">A3</option>
-          <option value="a2">A2</option>
-          <option value="a1">A1</option>
-          <option value="f4">F4</option>
-          <option value="slide">16:9</option>
-        </select>
-
-        <select
-          value={paperOrientation}
-          onChange={(e) =>
-            handleChangeOrientation(e.target.value as PaperOrientation)
-          }
-          className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 cursor-pointer"
-        >
-          <option value="landscape">Landscape</option>
-          <option value="portrait">Portrait</option>
-        </select>
-
-        <div className="flex items-center border border-neutral-300 bg-white">
-          <button
-            type="button"
-            onClick={handleRemoveLastPage}
-            disabled={pageCount <= 1}
-            className="px-1.5 py-1.5 hover:bg-neutral-100 text-neutral-700 cursor-pointer disabled:opacity-30"
-          >
-            <Minus size={12} />
-          </button>
-          <span className="px-2 text-[11px] font-semibold text-neutral-800 whitespace-nowrap">
-            {pageCount} Lbr
-          </span>
-          <button
-            type="button"
-            onClick={handleAddPage}
-            className="px-1.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer"
-          >
-            <Plus size={12} />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowPrintArea(!showPrintArea)}
-          className={`px-2 py-1.5 text-[10px] border cursor-pointer ${
-            showPrintArea
-              ? "bg-rose-50 text-rose-700 border-rose-300"
-              : "bg-white text-neutral-500 border-neutral-300"
-          }`}
-        >
-          {showPrintArea ? <Eye size={13} /> : <EyeOff size={13} />}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowInspector(!showInspector)}
-          className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
-            showInspector
-              ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
-              : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
-          }`}
-        >
-          <Sliders size={12} /> Properti
-        </button>
-
-        <button
-          type="button"
-          onClick={handleExportPDF}
-          className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <Printer size={13} /> PDF ({totalPdfSheets})
-        </button>
-
-        <div className="flex items-center border border-neutral-200 bg-neutral-50">
-          <button
-            type="button"
-            onClick={() =>
-              setZoom((z) => Math.max(0.1, Number((z - 0.1).toFixed(2))))
-            }
-            className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
-          >
-            <ZoomOut size={14} />
-          </button>
-          <span className="px-1.5 text-[11px] font-mono text-neutral-700 min-w-[38px] text-center">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              setZoom((z) => Math.min(2.5, Number((z + 0.1).toFixed(2))))
-            }
-            className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
-          >
-            <ZoomIn size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => focusPage(activePageIndex)}
-            title="Paskan Lembar Aktif"
-            className="p-1.5 border-l border-neutral-200 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
-          >
-            <Maximize2 size={13} />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-        >
-          <X size={14} /> Tutup
-        </button>
-      </div>
-    </div>
-
-    {/* BAR SWITCHER MULTI-WHITEBOARD + TAMBAH PAPAN RUANGAN REAL-TIME */}
-    <div className="bg-neutral-50 border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold inline-flex items-center gap-1">
-          <Layers size={12} /> Papan:
-        </span>
-
-        <button
-          type="button"
-          onClick={() => handleSwitchBoard("site_analysis")}
-          className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
-            activeBoardId === "site_analysis"
-              ? "bg-emerald-700 text-white border-emerald-700 font-semibold"
-              : "bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100"
-          }`}
-        >
-          <span>00. Site Analysis</span>
-          <span className="text-[10px] px-1 bg-black/15 rounded-sm">
-            {siteAnalysisCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleSwitchBoard("moodboard")}
-          className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
-            activeBoardId === "moodboard"
-              ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
-              : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
-          }`}
-        >
-          <span>01. Mood Images</span>
-          <span className="text-[10px] px-1 bg-black/10 rounded-sm">
-            {moodboardCount}
-          </span>
-        </button>
-
-        {schematicUnlocked ? (
-          <>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Undo / Redo (juga aktif lewat 2-Finger Tap & 3-Finger Tap di iPad) */}
+          <div className="flex items-center border border-neutral-300 bg-white">
             <button
               type="button"
-              onClick={() => handleSwitchBoard("render_3d")}
-              className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
-                activeBoardId === "render_3d"
-                  ? "bg-blue-700 text-white border-blue-700 font-semibold"
-                  : "bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100"
+              disabled={undoStack.length === 0}
+              onClick={() => void handleUndo()}
+              title="Undo (Ctrl+Z / Ketuk 2 jari iPad)"
+              className="p-1.5 hover:bg-neutral-100 text-neutral-700 cursor-pointer disabled:opacity-30"
+            >
+              <Undo2 size={14} />
+            </button>
+            <button
+              type="button"
+              disabled={redoStack.length === 0}
+              onClick={() => void handleRedo()}
+              title="Redo (Ctrl+Y / Ketuk 3 jari iPad)"
+              className="p-1.5 border-l border-neutral-200 hover:bg-neutral-100 text-neutral-700 cursor-pointer disabled:opacity-30"
+            >
+              <Redo2 size={14} />
+            </button>
+          </div>
+
+          <select
+            value={imageQuality}
+            onChange={(e) =>
+              setImageQuality(e.target.value as ImageQualityMode)
+            }
+            className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 font-medium cursor-pointer"
+          >
+            <option value="hd">Foto: HD</option>
+            <option value="original">Foto: Original</option>
+            <option value="standard">Foto: Standar</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setSmartAlignEnabled(!smartAlignEnabled)}
+            className={`px-2 py-1.5 text-[10px] uppercase tracking-wider border cursor-pointer ${
+              smartAlignEnabled
+                ? "bg-sky-700 text-white border-sky-700 font-semibold"
+                : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+            }`}
+          >
+            Rata
+          </button>
+
+          <div className="flex items-center border border-neutral-300 bg-white">
+            <button
+              type="button"
+              onClick={handleToggleCover}
+              className={`px-2 py-1.5 text-[10px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer ${
+                includeCoverPage
+                  ? "bg-neutral-900 text-white font-semibold"
+                  : "bg-white text-neutral-600 hover:bg-neutral-100"
               }`}
             >
-              <span>02. 3D Concept</span>
-              <span className="text-[10px] px-1 bg-black/15 rounded-sm">
-                {render3dCount}
-              </span>
+              <FileText size={12} /> Cover
             </button>
-
-            {/* PAPAN PER RUANGAN TAMBAHAN */}
-            {customBoards.map((rb) => {
-              const cnt = allProjectItems.filter(
-                (i) => i.boardId === rb.id
-              ).length;
-              const active = activeBoardId === rb.id;
-              return (
-                <div key={rb.id} className="inline-flex items-center">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchBoard(rb.id)}
-                    className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
-                      active
-                        ? "bg-violet-700 text-white border-violet-700 font-semibold"
-                        : "bg-violet-50 text-violet-900 border-violet-200 hover:bg-violet-100"
-                    }`}
-                  >
-                    <span>{rb.label}</span>
-                    <span className="text-[10px] px-1 bg-black/15 rounded-sm">
-                      {cnt}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    title={`Hapus papan ${rb.label}`}
-                    onClick={() => void handleDeleteRoomBoard(rb.id, rb.label)}
-                    className="px-1 py-1 text-[10px] border border-l-0 border-violet-200 bg-white hover:bg-rose-50 text-neutral-400 hover:text-rose-600 cursor-pointer"
-                  >
-                    <X size={11} />
-                  </button>
-                </div>
-              );
-            })}
-
             <button
               type="button"
-              onClick={() => void handleAddRoomBoard()}
-              className="px-2.5 py-1 text-[10px] uppercase tracking-wider border border-dashed border-blue-400 bg-white hover:bg-blue-50 text-blue-800 font-semibold inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => setShowCoverModal(true)}
+              className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-neutral-700 hover:bg-neutral-100 border-l border-neutral-300 inline-flex items-center gap-1 cursor-pointer"
             >
-              <Plus size={11} /> Papan Ruangan
+              <span
+                style={{ backgroundColor: safeCoverBg }}
+                className="w-3 h-3 rounded-full border border-neutral-400 shrink-0"
+              />
+              <Edit2 size={11} />
             </button>
-          </>
-        ) : (
-          <span className="px-2.5 py-1 text-[10px] uppercase tracking-wider border border-dashed border-neutral-300 bg-neutral-100 text-neutral-400 inline-flex items-center gap-1">
-            <Lock size={11} /> 02. 3D Concept (Aktif di Fase Schematic)
-          </span>
-        )}
-      </div>
-
-      <span className="text-[10px] text-neutral-500 hidden xl:inline">
-        <strong>Shift+Klik</strong> pilih banyak • <strong>Ctrl+G</strong> Group
-        • <strong>Ctrl+C/V</strong> Copy-Paste • <strong>iPad:</strong> Pencil
-        coret, 2 jari Zoom/Undo
-      </span>
-    </div>
-
-    {/* AREA KANVAS + PANEL INSPEKTOR KANAN */}
-    <div className="relative flex-1 flex overflow-hidden">
-      <div className="relative flex-1 overflow-hidden">
-        {isDraggingExternal && (
-          <div className="absolute inset-0 z-40 bg-neutral-900/40 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
-            <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
-              <Upload size={32} className="mx-auto text-neutral-900 mb-3" />
-              <p className="text-sm font-semibold text-neutral-900 uppercase tracking-wider">
-                Lepaskan Foto / Peta di Sini
-              </p>
-            </div>
           </div>
-        )}
 
-        {toastMsg && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white px-4 py-2 text-xs shadow-lg">
-            {toastMsg}
-          </div>
-        )}
-
-        {/* TOOLBAR KIRI */}
-        <div className="absolute left-3 md:left-4 top-4 z-30 bg-white border border-neutral-200 shadow-lg p-1.5 flex flex-col gap-1">
           <button
             type="button"
-            onClick={() => setTool("select")}
-            title="Pilih & Geser (Shift+Klik untuk Multi-Select)"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "select"
-                ? "bg-neutral-900 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
+            onClick={() => setSnapToGrid(!snapToGrid)}
+            className={`px-2 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+              snapToGrid
+                ? "bg-neutral-900 text-white border-neutral-900"
+                : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
             }`}
           >
-            <MousePointer size={17} />
+            <Grid size={12} />
           </button>
-          <button
-            type="button"
-            onClick={() => setTool("pan")}
-            title="Geser Kanvas (atau tahan Spasi)"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "pan"
-                ? "bg-neutral-900 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <Move size={17} />
-          </button>
-          <div className="h-px bg-neutral-200 my-1" />
-          <button
-            type="button"
-            onClick={() => setShowSiteMapModal(true)}
-            title="Ambil Citra Google Maps / Satelit HD"
-            className="p-2.5 text-sky-700 bg-sky-50 hover:bg-sky-100 cursor-pointer flex items-center justify-center"
-          >
-            <MapIcon size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleAddSitePolygon()}
-            title="Poligon Batas Site Bebas"
-            className="p-2.5 text-rose-700 bg-rose-50 hover:bg-rose-100 cursor-pointer flex items-center justify-center"
-          >
-            <Hexagon size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleAddHatchZone()}
-            title="Zona Arsir Kotak (Hatch)"
-            className="p-2.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
-          >
-            <Hash size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSymbolModal(true)}
-            title="Scrapbook Simbol Analisa Site & Gambar Kerja"
-            className="p-2.5 text-blue-700 bg-blue-50 hover:bg-blue-100 cursor-pointer flex items-center justify-center"
-          >
-            <Compass size={17} />
-          </button>
-          <div className="h-px bg-neutral-200 my-1" />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Upload Foto HD dari PC / iPad"
-            className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
-          >
-            <Upload size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowImageModal(true)}
-            title="Tempel Foto lewat Link Drive / URL"
-            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-          >
-            <ImageIcon size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleAddSticky("yellow")}
-            title="Sticky Note"
-            className="p-2.5 text-neutral-700 hover:bg-amber-100 cursor-pointer flex items-center justify-center"
-          >
-            <StickyNote size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleAddText()}
-            title="Teks Judul"
-            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-          >
-            <Type size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleAddFrame()}
-            title="Frame / Zona"
-            className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-          >
-            <Square size={17} />
-          </button>
-          <div className="h-px bg-neutral-200 my-1" />
-          <button
-            type="button"
-            onClick={() => setTool("pen")}
-            title="Pena Sketsa / Apple Pencil"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "pen"
-                ? "bg-rose-600 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <Pencil size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setTool("eraser")}
-            title="Hapus Coretan"
-            className={`p-2.5 cursor-pointer flex items-center justify-center ${
-              tool === "eraser"
-                ? "bg-neutral-900 text-white"
-                : "text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <Eraser size={17} />
-          </button>
-        </div>
 
-        {/* SUB-TOOLBAR PENA + MODE GARIS LURUS (SKETSA EKSISTING iPAD) */}
-        {(tool === "pen" || tool === "eraser") && (
-          <div className="absolute left-16 md:left-20 top-4 z-30 bg-white border border-neutral-200 shadow-lg px-3 py-2 flex flex-wrap items-center gap-3">
-            {tool === "pen" ? (
-              <>
-                <div className="flex items-center gap-1.5">
-                  {PEN_COLORS.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      onClick={() => setPenColor(c.hex)}
-                      style={{ backgroundColor: c.hex }}
-                      className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
-                        penColor === c.hex
-                          ? "border-neutral-900 scale-110"
-                          : "border-white"
-                      }`}
-                    />
-                  ))}
-                </div>
-                <div className="h-4 w-px bg-neutral-200" />
-                <div className="flex items-center gap-1">
-                  {[2, 4, 7].map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => setPenWidth(w)}
-                      className={`px-2 py-0.5 text-[10px] border cursor-pointer ${
-                        penWidth === w
-                          ? "bg-neutral-900 text-white border-neutral-900"
-                          : "bg-white text-neutral-600 border-neutral-300"
-                      }`}
-                    >
-                      {w}px
-                    </button>
-                  ))}
-                </div>
-                <div className="h-4 w-px bg-neutral-200" />
-                <button
-                  type="button"
-                  onClick={() => setStraightLineMode(!straightLineMode)}
-                  className={`px-2.5 py-1 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
-                    straightLineMode
-                      ? "bg-blue-700 text-white border-blue-700 font-semibold"
-                      : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
-                  }`}
-                >
-                  <Slash size={11} /> Garis Lurus
-                </button>
-              </>
-            ) : (
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-neutral-600">
-                  Klik garis coretan untuk menghapus
-                </span>
-                {isPrincipal && strokes.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleClearAllStrokes()}
-                    className="text-[10px] uppercase tracking-wider px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 cursor-pointer"
-                  >
-                    Hapus Semua ({strokes.length})
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+          <button
+            type="button"
+            onClick={handleAutoArrangePhotosGrid}
+            title="Rapikan foto ke grid"
+            className="px-2 py-1.5 text-[10px] uppercase tracking-wider border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <LayoutGrid size={12} />
+          </button>
 
-        {/* BAR BAWAH: DRAG-AND-DROP URUTAN HALAMAN + TOGGLE HEADER & KOP */}
-        <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
-          <div className="bg-white/95 backdrop-blur border border-neutral-200 px-2 py-1 flex items-center gap-1 pointer-events-auto shadow-sm overflow-x-auto max-w-full">
-            <span className="text-[10px] uppercase tracking-wider text-neutral-400 px-1.5 whitespace-nowrap">
-              Seret Hal:
+          <select
+            value={paperSize}
+            onChange={(e) =>
+              handleChangePaperSize(e.target.value as PaperSizeId)
+            }
+            className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 cursor-pointer"
+          >
+            <option value="a4">A4</option>
+            <option value="a3">A3</option>
+            <option value="a2">A2</option>
+            <option value="a1">A1</option>
+            <option value="f4">F4</option>
+            <option value="slide">16:9</option>
+          </select>
+
+          <select
+            value={paperOrientation}
+            onChange={(e) =>
+              handleChangeOrientation(e.target.value as PaperOrientation)
+            }
+            className="px-2 py-1.5 text-[11px] border border-neutral-300 bg-neutral-50 text-neutral-800 cursor-pointer"
+          >
+            <option value="landscape">Landscape</option>
+            <option value="portrait">Portrait</option>
+          </select>
+
+          <div className="flex items-center border border-neutral-300 bg-white">
+            <button
+              type="button"
+              onClick={handleRemoveLastPage}
+              disabled={pageCount <= 1}
+              className="px-1.5 py-1.5 hover:bg-neutral-100 text-neutral-700 cursor-pointer disabled:opacity-30"
+            >
+              <Minus size={12} />
+            </button>
+            <span className="px-2 text-[11px] font-semibold text-neutral-800 whitespace-nowrap">
+              {pageCount} Lbr
             </span>
-            {includeCoverPage && (
-              <button
-                type="button"
-                onClick={() => focusPage(-1)}
-                className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1 shrink-0 ${
-                  activePageIndex === -1
-                    ? "bg-neutral-900 text-white font-semibold"
-                    : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
-                }`}
-              >
-                <FileText size={10} /> Cover
-              </button>
-            )}
-            {pageIndices.map((idx) => (
-              <button
-                key={idx}
-                type="button"
-                draggable
-                onDragStart={() => setDraggedPageIdx(idx)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (draggedPageIdx !== null && draggedPageIdx !== idx) {
-                    void handleReorderPages(draggedPageIdx, idx);
-                  }
-                  setDraggedPageIdx(null);
-                }}
-                onDragEnd={() => setDraggedPageIdx(null)}
-                onClick={() => focusPage(idx)}
-                title="Klik untuk fokus • Seret ke halaman lain untuk pindah urutan"
-                className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-grab active:cursor-grabbing shrink-0 ${
-                  draggedPageIdx === idx
-                    ? "opacity-40 border border-dashed border-neutral-900"
-                    : activePageIndex === idx
-                    ? "bg-neutral-900 text-white font-semibold"
-                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
-                }`}
-              >
-                {pageTitles[idx]
-                  ? `${idx + 1}. ${pageTitles[idx].slice(0, 10)}`
-                  : `Hal ${idx + 1}`}
-              </button>
-            ))}
             <button
               type="button"
               onClick={handleAddPage}
-              className="px-2 py-1 text-[10px] uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer inline-flex items-center gap-0.5 ml-0.5 shrink-0"
+              className="px-1.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer"
             >
-              <Plus size={11} /> Tambah
+              <Plus size={12} />
             </button>
           </div>
 
-          {showPrintArea && (
-            <div className="flex items-center gap-2 pointer-events-auto">
-              <label className="bg-white/95 backdrop-blur border border-neutral-200 px-2.5 py-1.5 text-[11px] text-neutral-700 flex items-center gap-1.5 cursor-pointer shadow-sm">
-                <input
-                  type="checkbox"
-                  checked={showPageHeader}
-                  onChange={(e) => {
-                    setShowPageHeader(e.target.checked);
-                    void saveBoardSettings({
-                      showPageHeader: e.target.checked,
-                    });
-                  }}
-                  className="accent-neutral-900 cursor-pointer"
-                />
-                Header Ruangan
-              </label>
-              <label className="bg-white/95 backdrop-blur border border-neutral-200 px-2.5 py-1.5 text-[11px] text-neutral-700 flex items-center gap-1.5 cursor-pointer shadow-sm">
-                <input
-                  type="checkbox"
-                  checked={includeStudioFooter}
-                  onChange={(e) => setIncludeStudioFooter(e.target.checked)}
-                  className="accent-neutral-900 cursor-pointer"
-                />
-                Kop Bawah
-              </label>
-            </div>
+          <button
+            type="button"
+            onClick={() => setShowPrintArea(!showPrintArea)}
+            className={`px-2 py-1.5 text-[10px] border cursor-pointer ${
+              showPrintArea
+                ? "bg-rose-50 text-rose-700 border-rose-300"
+                : "bg-white text-neutral-500 border-neutral-300"
+            }`}
+          >
+            {showPrintArea ? <Eye size={13} /> : <EyeOff size={13} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowInspector(!showInspector)}
+            className={`px-2.5 py-1.5 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+              showInspector
+                ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
+                : "bg-white text-neutral-600 border-neutral-300 hover:bg-neutral-100"
+            }`}
+          >
+            <Sliders size={12} /> Properti
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer size={13} /> PDF ({totalPdfSheets})
+          </button>
+
+          <div className="flex items-center border border-neutral-200 bg-neutral-50">
+            <button
+              type="button"
+              onClick={() =>
+                setZoom((z) => Math.max(0.1, Number((z - 0.1).toFixed(2))))
+              }
+              className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
+            >
+              <ZoomOut size={14} />
+            </button>
+            <span className="px-1.5 text-[11px] font-mono text-neutral-700 min-w-[38px] text-center">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setZoom((z) => Math.min(2.5, Number((z + 0.1).toFixed(2))))
+              }
+              className="p-1.5 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
+            >
+              <ZoomIn size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => focusPage(activePageIndex)}
+              title="Paskan Lembar Aktif"
+              className="p-1.5 border-l border-neutral-200 hover:bg-neutral-200 text-neutral-700 cursor-pointer"
+            >
+              <Maximize2 size={13} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="bg-neutral-900 hover:bg-neutral-800 text-white px-3 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+          >
+            <X size={14} /> Tutup
+          </button>
+        </div>
+      </div>
+
+      {/* BAR SWITCHER MULTI-WHITEBOARD + TAMBAH PAPAN RUANGAN REAL-TIME */}
+      <div className="bg-neutral-50 border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold inline-flex items-center gap-1">
+            <Layers size={12} /> Papan:
+          </span>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchBoard("site_analysis")}
+            className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
+              activeBoardId === "site_analysis"
+                ? "bg-emerald-700 text-white border-emerald-700 font-semibold"
+                : "bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100"
+            }`}
+          >
+            <span>00. Site Analysis</span>
+            <span className="text-[10px] px-1 bg-black/15 rounded-sm">
+              {siteAnalysisCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchBoard("moodboard")}
+            className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
+              activeBoardId === "moodboard"
+                ? "bg-neutral-900 text-white border-neutral-900 font-semibold"
+                : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+            }`}
+          >
+            <span>01. Mood Images</span>
+            <span className="text-[10px] px-1 bg-black/10 rounded-sm">
+              {moodboardCount}
+            </span>
+          </button>
+
+          {schematicUnlocked ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleSwitchBoard("render_3d")}
+                className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
+                  activeBoardId === "render_3d"
+                    ? "bg-blue-700 text-white border-blue-700 font-semibold"
+                    : "bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100"
+                }`}
+              >
+                <span>02. 3D Concept</span>
+                <span className="text-[10px] px-1 bg-black/15 rounded-sm">
+                  {render3dCount}
+                </span>
+              </button>
+
+              {/* PAPAN PER RUANGAN TAMBAHAN */}
+              {customBoards.map((rb) => {
+                const cnt = allProjectItems.filter(
+                  (i) => i.boardId === rb.id
+                ).length;
+                const active = activeBoardId === rb.id;
+                return (
+                  <div key={rb.id} className="inline-flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchBoard(rb.id)}
+                      className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
+                        active
+                          ? "bg-violet-700 text-white border-violet-700 font-semibold"
+                          : "bg-violet-50 text-violet-900 border-violet-200 hover:bg-violet-100"
+                      }`}
+                    >
+                      <span>{rb.label}</span>
+                      <span className="text-[10px] px-1 bg-black/15 rounded-sm">
+                        {cnt}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      title={`Hapus papan ${rb.label}`}
+                      onClick={() =>
+                        void handleDeleteRoomBoard(rb.id, rb.label)
+                      }
+                      className="px-1 py-1 text-[10px] border border-l-0 border-violet-200 bg-white hover:bg-rose-50 text-neutral-400 hover:text-rose-600 cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => void handleAddRoomBoard()}
+                className="px-2.5 py-1 text-[10px] uppercase tracking-wider border border-dashed border-blue-400 bg-white hover:bg-blue-50 text-blue-800 font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={11} /> Papan Ruangan
+              </button>
+            </>
+          ) : (
+            <span className="px-2.5 py-1 text-[10px] uppercase tracking-wider border border-dashed border-neutral-300 bg-neutral-100 text-neutral-400 inline-flex items-center gap-1">
+              <Lock size={11} /> 02. 3D Concept (Aktif di Fase Schematic)
+            </span>
           )}
         </div>
 
-        {loadingBoard && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/60 text-xs text-neutral-500">
-            Memuat papan whiteboard...
-          </div>
-        )}
+        <span className="text-[10px] text-neutral-500 hidden xl:inline">
+          <strong>Shift+Klik</strong> pilih banyak • <strong>Ctrl+G</strong>{" "}
+          Group • <strong>Ctrl+C/V</strong> Copy-Paste • <strong>iPad:</strong>{" "}
+          Pencil coret, 2 jari Zoom/Undo
+        </span>
+      </div>
 
-        {/* VIEWPORT KANVAS */}
-        <div
-          ref={viewportRef}
-          onPointerDown={handleCanvasPointerDown}
-          onPointerMove={handleCanvasPointerMove}
-          onPointerUp={handleCanvasPointerUp}
-          onPointerCancel={handleCanvasPointerUp}
-          onWheel={handleWheel}
-          className={`w-full h-full touch-none relative overflow-hidden ${
-            tool === "pen"
-              ? "cursor-crosshair"
-              : tool === "pan" || spacePressed || isPanning
-              ? "cursor-grabbing"
-              : "cursor-default"
-          }`}
-          style={{
-            backgroundColor: "#efefee",
-            backgroundImage: snapToGrid
-              ? `linear-gradient(to right, rgba(0,0,0,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.04) 1px, transparent 1px)`
-              : "radial-gradient(#cccccc 1.25px, transparent 1.25px)",
-            backgroundSize: `${GRID_SIZE * zoom}px ${GRID_SIZE * zoom}px`,
-            backgroundPosition: `${pan.x}px ${pan.y}px`,
-          }}
-        >
-          <div
-            style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: "0 0",
-            }}
-            className="absolute top-0 left-0 w-0 h-0"
-          >
-            {/* LEMBAR COVER OTOMATIS */}
-            {showPrintArea &&
-              includeCoverPage &&
-              (() => {
-                const coverOrigin = getPageOrigin(
-                  -1,
-                  paperW,
-                  paperH,
-                  PAGE_GAP,
-                  GRID_SIZE
-                );
-                return (
-                  <div
-                    style={{
-                      left: coverOrigin.x,
-                      top: coverOrigin.y,
-                      width: paperW,
-                      height: paperH,
-                      backgroundColor: safeCoverBg,
-                      color: coverTextMain,
-                      pointerEvents: "none",
-                    }}
-                    className="absolute border-2 border-dashed border-neutral-900 shadow-md z-0"
-                  >
-                    <div
-                      style={{
-                        top: -Math.round(
-                          28 * Math.min(1.6, spec.footerPx / 48)
-                        ),
-                      }}
-                      className="absolute left-0 whitespace-nowrap"
-                    >
-                      <span
-                        style={{
-                          fontSize: `${Math.round(
-                            10 * Math.min(1.6, spec.footerPx / 48)
-                          )}px`,
-                        }}
-                        className="bg-neutral-900 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
+      {/* AREA KANVAS + PANEL INSPEKTOR KANAN */}
+      <div className="relative flex-1 flex overflow-hidden">
+        <div className="relative flex-1 overflow-hidden">
+          {isDraggingExternal && (
+            <div className="absolute inset-0 z-40 bg-neutral-900/40 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
+              <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
+                <Upload size={32} className="mx-auto text-neutral-900 mb-3" />
+                <p className="text-sm font-semibold text-neutral-900 uppercase tracking-wider">
+                  Lepaskan Foto / Peta di Sini
+                </p>
+              </div>
+            </div>
+          )}
+
+          {toastMsg && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white px-4 py-2 text-xs shadow-lg">
+              {toastMsg}
+            </div>
+          )}
+
+          {/* TOOLBAR KIRI */}
+          <div className="absolute left-3 md:left-4 top-4 z-30 bg-white border border-neutral-200 shadow-lg p-1.5 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => setTool("select")}
+              title="Pilih & Geser (Shift+Klik untuk Multi-Select)"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "select"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
+            >
+              <MousePointer size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTool("pan")}
+              title="Geser Kanvas (atau tahan Spasi)"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "pan"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
+            >
+              <Move size={17} />
+            </button>
+            <div className="h-px bg-neutral-200 my-1" />
+            <button
+              type="button"
+              onClick={() => setShowSiteMapModal(true)}
+              title="Ambil Citra Google Maps / Satelit HD"
+              className="p-2.5 text-sky-700 bg-sky-50 hover:bg-sky-100 cursor-pointer flex items-center justify-center"
+            >
+              <MapIcon size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddSitePolygon()}
+              title="Poligon Batas Site Bebas"
+              className="p-2.5 text-rose-700 bg-rose-50 hover:bg-rose-100 cursor-pointer flex items-center justify-center"
+            >
+              <Hexagon size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddHatchZone()}
+              title="Zona Arsir Kotak (Hatch)"
+              className="p-2.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
+            >
+              <Hash size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSymbolModal(true)}
+              title="Scrapbook Simbol Analisa Site & Gambar Kerja"
+              className="p-2.5 text-blue-700 bg-blue-50 hover:bg-blue-100 cursor-pointer flex items-center justify-center"
+            >
+              <Compass size={17} />
+            </button>
+            <div className="h-px bg-neutral-200 my-1" />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Upload Foto HD dari PC / iPad"
+              className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
+            >
+              <Upload size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowImageModal(true)}
+              title="Tempel Foto lewat Link Drive / URL"
+              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+            >
+              <ImageIcon size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddSticky("yellow")}
+              title="Sticky Note"
+              className="p-2.5 text-neutral-700 hover:bg-amber-100 cursor-pointer flex items-center justify-center"
+            >
+              <StickyNote size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddText()}
+              title="Teks Judul"
+              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+            >
+              <Type size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddFrame()}
+              title="Frame / Zona"
+              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+            >
+              <Square size={17} />
+            </button>
+            <div className="h-px bg-neutral-200 my-1" />
+            <button
+              type="button"
+              onClick={() => setTool("pen")}
+              title="Pena Sketsa / Apple Pencil"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "pen"
+                  ? "bg-rose-600 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
+            >
+              <Pencil size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTool("eraser")}
+              title="Hapus Coretan"
+              className={`p-2.5 cursor-pointer flex items-center justify-center ${
+                tool === "eraser"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100"
+              }`}
+            >
+              <Eraser size={17} />
+            </button>
+          </div>
+
+          {/* SUB-TOOLBAR PENA + MODE GARIS LURUS (SKETSA EKSISTING iPAD) */}
+          {(tool === "pen" || tool === "eraser") && (
+            <div className="absolute left-16 md:left-20 top-4 z-30 bg-white border border-neutral-200 shadow-lg px-3 py-2 flex flex-wrap items-center gap-3">
+              {tool === "pen" ? (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    {PEN_COLORS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => setPenColor(c.hex)}
+                        style={{ backgroundColor: c.hex }}
+                        className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
+                          penColor === c.hex
+                            ? "border-neutral-900 scale-110"
+                            : "border-white"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="h-4 w-px bg-neutral-200" />
+                  <div className="flex items-center gap-1">
+                    {[2, 4, 7].map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setPenWidth(w)}
+                        className={`px-2 py-0.5 text-[10px] border cursor-pointer ${
+                          penWidth === w
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white text-neutral-600 border-neutral-300"
+                        }`}
                       >
-                        COVER{" "}
-                        {getBoardDisplayLabel(
-                          activeBoardId,
-                          customBoards
-                        ).toUpperCase()}{" "}
-                        — {spec.label} ({paperWMm} × {paperHMm} mm)
-                      </span>
-                    </div>
+                        {w}px
+                      </button>
+                    ))}
+                  </div>
+                  <div className="h-4 w-px bg-neutral-200" />
+                  <button
+                    type="button"
+                    onClick={() => setStraightLineMode(!straightLineMode)}
+                    className={`px-2.5 py-1 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+                      straightLineMode
+                        ? "bg-blue-700 text-white border-blue-700 font-semibold"
+                        : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+                    }`}
+                  >
+                    <Slash size={11} /> Garis Lurus
+                  </button>
+                </>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-neutral-600">
+                    Klik garis coretan untuk menghapus
+                  </span>
+                  {isPrincipal && strokes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearAllStrokes()}
+                      className="text-[10px] uppercase tracking-wider px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 cursor-pointer"
+                    >
+                      Hapus Semua ({strokes.length})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* BAR BAWAH: DRAG-AND-DROP URUTAN HALAMAN + TOGGLE HEADER & KOP */}
+          <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
+            <div className="bg-white/95 backdrop-blur border border-neutral-200 px-2 py-1 flex items-center gap-1 pointer-events-auto shadow-sm overflow-x-auto max-w-full">
+              <span className="text-[10px] uppercase tracking-wider text-neutral-400 px-1.5 whitespace-nowrap">
+                Seret Hal:
+              </span>
+              {includeCoverPage && (
+                <button
+                  type="button"
+                  onClick={() => focusPage(-1)}
+                  className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1 shrink-0 ${
+                    activePageIndex === -1
+                      ? "bg-neutral-900 text-white font-semibold"
+                      : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
+                  }`}
+                >
+                  <FileText size={10} /> Cover
+                </button>
+              )}
+              {pageIndices.map((idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  draggable
+                  onDragStart={() => setDraggedPageIdx(idx)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (draggedPageIdx !== null && draggedPageIdx !== idx) {
+                      void handleReorderPages(draggedPageIdx, idx);
+                    }
+                    setDraggedPageIdx(null);
+                  }}
+                  onDragEnd={() => setDraggedPageIdx(null)}
+                  onClick={() => focusPage(idx)}
+                  title="Klik untuk fokus • Seret ke halaman lain untuk pindah urutan"
+                  className={`px-2.5 py-1 text-[10px] uppercase tracking-wider cursor-grab active:cursor-grabbing shrink-0 ${
+                    draggedPageIdx === idx
+                      ? "opacity-40 border border-dashed border-neutral-900"
+                      : activePageIndex === idx
+                      ? "bg-neutral-900 text-white font-semibold"
+                      : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                  }`}
+                >
+                  {pageTitles[idx]
+                    ? `${idx + 1}. ${pageTitles[idx].slice(0, 10)}`
+                    : `Hal ${idx + 1}`}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleAddPage}
+                className="px-2 py-1 text-[10px] uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer inline-flex items-center gap-0.5 ml-0.5 shrink-0"
+              >
+                <Plus size={11} /> Tambah
+              </button>
+            </div>
+
+            {showPrintArea && (
+              <div className="flex items-center gap-2 pointer-events-auto">
+                <label className="bg-white/95 backdrop-blur border border-neutral-200 px-2.5 py-1.5 text-[11px] text-neutral-700 flex items-center gap-1.5 cursor-pointer shadow-sm">
+                  <input
+                    type="checkbox"
+                    checked={showPageHeader}
+                    onChange={(e) => {
+                      setShowPageHeader(e.target.checked);
+                      void saveBoardSettings({
+                        showPageHeader: e.target.checked,
+                      });
+                    }}
+                    className="accent-neutral-900 cursor-pointer"
+                  />
+                  Header Ruangan
+                </label>
+                <label className="bg-white/95 backdrop-blur border border-neutral-200 px-2.5 py-1.5 text-[11px] text-neutral-700 flex items-center gap-1.5 cursor-pointer shadow-sm">
+                  <input
+                    type="checkbox"
+                    checked={includeStudioFooter}
+                    onChange={(e) => setIncludeStudioFooter(e.target.checked)}
+                    className="accent-neutral-900 cursor-pointer"
+                  />
+                  Kop Bawah
+                </label>
+              </div>
+            )}
+          </div>
+
+          {loadingBoard && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/60 text-xs text-neutral-500">
+              Memuat papan whiteboard...
+            </div>
+          )}
+
+          {/* VIEWPORT KANVAS */}
+          <div
+            ref={viewportRef}
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={handleCanvasPointerUp}
+            onWheel={handleWheel}
+            className={`w-full h-full touch-none relative overflow-hidden ${
+              tool === "pen"
+                ? "cursor-crosshair"
+                : tool === "pan" || spacePressed || isPanning
+                ? "cursor-grabbing"
+                : "cursor-default"
+            }`}
+            style={{
+              backgroundColor: "#efefee",
+              backgroundImage: snapToGrid
+                ? `linear-gradient(to right, rgba(0,0,0,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.04) 1px, transparent 1px)`
+                : "radial-gradient(#cccccc 1.25px, transparent 1.25px)",
+              backgroundSize: `${GRID_SIZE * zoom}px ${GRID_SIZE * zoom}px`,
+              backgroundPosition: `${pan.x}px ${pan.y}px`,
+            }}
+          >
+            <div
+              style={{
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: "0 0",
+              }}
+              className="absolute top-0 left-0 w-0 h-0"
+            >
+              {/* LEMBAR COVER OTOMATIS */}
+              {showPrintArea &&
+                includeCoverPage &&
+                (() => {
+                  const coverOrigin = getPageOrigin(
+                    -1,
+                    paperW,
+                    paperH,
+                    PAGE_GAP,
+                    GRID_SIZE
+                  );
+                  return (
                     <div
                       style={{
-                        padding: `${Math.round(
-                          Math.min(paperW, paperH) * 0.11
-                        )}px`,
+                        left: coverOrigin.x,
+                        top: coverOrigin.y,
+                        width: paperW,
+                        height: paperH,
+                        backgroundColor: safeCoverBg,
+                        color: coverTextMain,
+                        pointerEvents: "none",
                       }}
-                      className="w-full h-full flex flex-col justify-between"
+                      className="absolute border-2 border-dashed border-neutral-900 shadow-md z-0"
                     >
-                      <div className="flex justify-between items-center">
+                      <div
+                        style={{
+                          top: -Math.round(
+                            28 * Math.min(1.6, spec.footerPx / 48)
+                          ),
+                        }}
+                        className="absolute left-0 whitespace-nowrap"
+                      >
                         <span
                           style={{
-                            fontSize: `${Math.max(
-                              10,
-                              Math.round(11 * coverScale)
+                            fontSize: `${Math.round(
+                              10 * Math.min(1.6, spec.footerPx / 48)
                             )}px`,
-                            color: coverTextMuted,
                           }}
-                          className="uppercase tracking-[0.26em] font-medium"
+                          className="bg-neutral-900 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
                         >
-                          {customFooterStudio} — ARCHITECTURE &amp; INTERIOR
-                        </span>
-                        <span
-                          style={{
-                            fontSize: `${Math.max(
-                              10,
-                              Math.round(11 * coverScale)
-                            )}px`,
-                            color: coverTextMuted,
-                          }}
-                          className="uppercase tracking-[0.2em]"
-                        >
-                          {project.category || ""}
+                          COVER{" "}
+                          {getBoardDisplayLabel(
+                            activeBoardId,
+                            customBoards
+                          ).toUpperCase()}{" "}
+                          — {spec.label} ({paperWMm} × {paperHMm} mm)
                         </span>
                       </div>
-                      <div className="my-auto max-w-[85%]">
-                        <p
-                          style={{
-                            fontSize: `${Math.max(
-                              13,
-                              Math.round(15 * coverScale)
-                            )}px`,
-                            color: coverTextMuted,
-                            marginBottom: `${Math.round(18 * coverScale)}px`,
-                          }}
-                          className="uppercase tracking-[0.28em] font-medium"
-                        >
-                          {displayCoverSubtitle}
-                        </p>
-                        <h1
-                          style={{
-                            fontSize: `${Math.max(
-                              38,
-                              Math.round(52 * coverScale)
-                            )}px`,
-                            lineHeight: 1.08,
-                            color: coverTextMain,
-                          }}
-                          className="uppercase tracking-[0.06em] font-bold break-words"
-                        >
-                          {displayCoverTitle}
-                        </h1>
+                      <div
+                        style={{
+                          padding: `${Math.round(
+                            Math.min(paperW, paperH) * 0.11
+                          )}px`,
+                        }}
+                        className="w-full h-full flex flex-col justify-between"
+                      >
+                        <div className="flex justify-between items-center">
+                          <span
+                            style={{
+                              fontSize: `${Math.max(
+                                10,
+                                Math.round(11 * coverScale)
+                              )}px`,
+                              color: coverTextMuted,
+                            }}
+                            className="uppercase tracking-[0.26em] font-medium"
+                          >
+                            {customFooterStudio} — ARCHITECTURE &amp; INTERIOR
+                          </span>
+                          <span
+                            style={{
+                              fontSize: `${Math.max(
+                                10,
+                                Math.round(11 * coverScale)
+                              )}px`,
+                              color: coverTextMuted,
+                            }}
+                            className="uppercase tracking-[0.2em]"
+                          >
+                            {project.category || ""}
+                          </span>
+                        </div>
+                        <div className="my-auto max-w-[85%]">
+                          <p
+                            style={{
+                              fontSize: `${Math.max(
+                                13,
+                                Math.round(15 * coverScale)
+                              )}px`,
+                              color: coverTextMuted,
+                              marginBottom: `${Math.round(18 * coverScale)}px`,
+                            }}
+                            className="uppercase tracking-[0.28em] font-medium"
+                          >
+                            {displayCoverSubtitle}
+                          </p>
+                          <h1
+                            style={{
+                              fontSize: `${Math.max(
+                                38,
+                                Math.round(52 * coverScale)
+                              )}px`,
+                              lineHeight: 1.08,
+                              color: coverTextMain,
+                            }}
+                            className="uppercase tracking-[0.06em] font-bold break-words"
+                          >
+                            {displayCoverTitle}
+                          </h1>
+                          <div
+                            style={{
+                              width: `${Math.round(108 * coverScale)}px`,
+                              height: "2px",
+                              backgroundColor: coverTextMain,
+                              marginTop: `${Math.round(28 * coverScale)}px`,
+                              marginBottom: `${Math.round(18 * coverScale)}px`,
+                            }}
+                          />
+                          <p
+                            style={{
+                              fontSize: `${Math.max(
+                                14,
+                                Math.round(16 * coverScale)
+                              )}px`,
+                              color: coverTextMuted,
+                            }}
+                            className="tracking-[0.24em] font-medium"
+                          >
+                            {displayCoverDate}
+                          </p>
+                        </div>
                         <div
                           style={{
-                            width: `${Math.round(108 * coverScale)}px`,
-                            height: "2px",
-                            backgroundColor: coverTextMain,
-                            marginTop: `${Math.round(28 * coverScale)}px`,
-                            marginBottom: `${Math.round(18 * coverScale)}px`,
+                            borderTop: `1px solid ${coverLineColor}`,
+                            paddingTop: `${Math.round(18 * coverScale)}px`,
                           }}
-                        />
-                        <p
-                          style={{
-                            fontSize: `${Math.max(
-                              14,
-                              Math.round(16 * coverScale)
-                            )}px`,
-                            color: coverTextMuted,
-                          }}
-                          className="tracking-[0.24em] font-medium"
+                          className="flex justify-between items-end"
                         >
-                          {displayCoverDate}
-                        </p>
-                      </div>
-                      <div
-                        style={{
-                          borderTop: `1px solid ${coverLineColor}`,
-                          paddingTop: `${Math.round(18 * coverScale)}px`,
-                        }}
-                        className="flex justify-between items-end"
-                      >
-                        <span
-                          style={{
-                            fontSize: `${Math.max(
-                              9,
-                              Math.round(10 * coverScale)
-                            )}px`,
-                            color: coverTextMuted,
-                          }}
-                          className="uppercase tracking-[0.2em]"
-                        >
-                          PEKANBARU, RIAU — INDONESIA
-                        </span>
-                        <img
-                          src={STUDIO_LOGO_URL}
-                          alt="Logo"
-                          style={{
-                            height: `${Math.max(
-                              44,
-                              Math.round(54 * coverScale)
-                            )}px`,
-                            width: "auto",
-                          }}
-                          className="object-contain bg-transparent"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-            {/* LEMBAR KERJA 1..N (MAX 12 PER BARIS + HEADER RUANGAN & KOP BAWAH EDITABLE) */}
-            {showPrintArea &&
-              pageIndices.map((pIdx) => {
-                const origin = getPageOrigin(
-                  pIdx,
-                  paperW,
-                  paperH,
-                  PAGE_GAP,
-                  GRID_SIZE
-                );
-                const footerScale = spec.footerPx / 48;
-                return (
-                  <div
-                    key={pIdx}
-                    style={{
-                      left: origin.x,
-                      top: origin.y,
-                      width: paperW,
-                      height: paperH,
-                      pointerEvents: "none",
-                    }}
-                    className="absolute bg-white/92 border-2 border-dashed border-rose-500 shadow-sm z-0"
-                  >
-                    <div
-                      style={{
-                        top: -Math.round(28 * Math.min(1.6, footerScale)),
-                      }}
-                      className="absolute left-0 whitespace-nowrap"
-                    >
-                      <span
-                        style={{
-                          fontSize: `${Math.round(
-                            10 * Math.min(1.6, footerScale)
-                          )}px`,
-                        }}
-                        className="bg-rose-600 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
-                      >
-                        Lembar {pIdx + 1} / {pageCount} — {spec.label} (
-                        {paperWMm} × {paperHMm} mm)
-                      </span>
-                    </div>
-
-                    {/* HEADER NAMA RUANGAN (LANGSUNG BISA DIKETIK) */}
-                    {showPageHeader && (
-                      <div
-                        style={{
-                          height: PAGE_HEADER_PX,
-                          pointerEvents: "auto",
-                        }}
-                        className="absolute left-0 right-0 top-0 bg-white/95 border-b border-neutral-300 px-4 flex items-center justify-between gap-2 z-[6]"
-                      >
-                        <input
-                          type="text"
-                          value={pageTitles[pIdx] || ""}
-                          placeholder={`HAL ${
-                            pIdx + 1
-                          } — KETIK NAMA RUANGAN (MISAL: FOYER / LIVING ROOM)`}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            setPageTitles((prev) => ({
-                              ...prev,
-                              [pIdx]: e.target.value,
-                            }))
-                          }
-                          onBlur={() => void saveBoardSettings({ pageTitles })}
-                          className="w-full text-xs font-bold uppercase tracking-[0.18em] text-neutral-900 bg-transparent focus:outline-none select-text"
-                        />
-                        <span className="text-[10px] uppercase tracking-[0.16em] text-neutral-400 shrink-0">
-                          {getBoardDisplayLabel(activeBoardId, customBoards)}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* KOP BAWAH STUDIO (EDITABLE) */}
-                    {includeStudioFooter && (
-                      <div
-                        style={{
-                          height: footerHeightPx,
-                          paddingLeft: Math.round(18 * footerScale),
-                          paddingRight: Math.round(18 * footerScale),
-                          pointerEvents: "auto",
-                        }}
-                        className="absolute left-0 right-0 bottom-0 bg-white border-t border-neutral-900 flex items-center justify-between gap-3 z-[6]"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            style={{
+                              fontSize: `${Math.max(
+                                9,
+                                Math.round(10 * coverScale)
+                              )}px`,
+                              color: coverTextMuted,
+                            }}
+                            className="uppercase tracking-[0.2em]"
+                          >
+                            PEKANBARU, RIAU — INDONESIA
+                          </span>
                           <img
                             src={STUDIO_LOGO_URL}
                             alt="Logo"
                             style={{
-                              height: Math.round(26 * footerScale),
+                              height: `${Math.max(
+                                44,
+                                Math.round(54 * coverScale)
+                              )}px`,
                               width: "auto",
                             }}
-                            className="object-contain bg-transparent shrink-0"
+                            className="object-contain bg-transparent"
                           />
-                          <div className="min-w-0">
-                            <input
-                              type="text"
-                              value={customFooterStudio}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onChange={(e) =>
-                                setCustomFooterStudio(e.target.value)
-                              }
-                              onBlur={() =>
-                                void saveBoardSettings({ customFooterStudio })
-                              }
-                              style={{
-                                fontSize: `${Math.round(10 * footerScale)}px`,
-                              }}
-                              className="font-bold tracking-[0.2em] uppercase text-neutral-900 bg-transparent focus:outline-none block w-44 select-text"
-                            />
-                            <input
-                              type="text"
-                              value={customFooterSub}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onChange={(e) =>
-                                setCustomFooterSub(e.target.value)
-                              }
-                              onBlur={() =>
-                                void saveBoardSettings({ customFooterSub })
-                              }
-                              style={{
-                                fontSize: `${Math.round(8 * footerScale)}px`,
-                              }}
-                              className="uppercase tracking-[0.14em] text-neutral-400 bg-transparent focus:outline-none block w-52 select-text"
-                            />
-                          </div>
                         </div>
-                        <div className="text-center">
-                          <p
-                            style={{
-                              fontSize: `${Math.round(12 * footerScale)}px`,
-                            }}
-                            className="font-semibold text-neutral-900"
-                          >
-                            {project.name} —{" "}
-                            {pageTitles[pIdx] ||
-                              getBoardDisplayLabel(activeBoardId, customBoards)}
-                          </p>
-                          <p
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {/* LEMBAR KERJA 1..N (MAX 12 PER BARIS + HEADER RUANGAN & KOP BAWAH EDITABLE) */}
+              {showPrintArea &&
+                pageIndices.map((pIdx) => {
+                  const origin = getPageOrigin(
+                    pIdx,
+                    paperW,
+                    paperH,
+                    PAGE_GAP,
+                    GRID_SIZE
+                  );
+                  const footerScale = spec.footerPx / 48;
+                  return (
+                    <div
+                      key={pIdx}
+                      style={{
+                        left: origin.x,
+                        top: origin.y,
+                        width: paperW,
+                        height: paperH,
+                        pointerEvents: "none",
+                      }}
+                      className="absolute bg-white/92 border-2 border-dashed border-rose-500 shadow-sm z-0"
+                    >
+                      <div
+                        style={{
+                          top: -Math.round(28 * Math.min(1.6, footerScale)),
+                        }}
+                        className="absolute left-0 whitespace-nowrap"
+                      >
+                        <span
+                          style={{
+                            fontSize: `${Math.round(
+                              10 * Math.min(1.6, footerScale)
+                            )}px`,
+                          }}
+                          className="bg-rose-600 text-white font-semibold uppercase tracking-[0.16em] px-2.5 py-1"
+                        >
+                          Lembar {pIdx + 1} / {pageCount} — {spec.label} (
+                          {paperWMm} × {paperHMm} mm)
+                        </span>
+                      </div>
+
+                      {/* HEADER NAMA RUANGAN (LANGSUNG BISA DIKETIK) */}
+                      {showPageHeader && (
+                        <div
+                          style={{
+                            height: PAGE_HEADER_PX,
+                            pointerEvents: "auto",
+                          }}
+                          className="absolute left-0 right-0 top-0 bg-white/95 border-b border-neutral-300 px-4 flex items-center justify-between gap-2 z-[6]"
+                        >
+                          <input
+                            type="text"
+                            value={pageTitles[pIdx] || ""}
+                            placeholder={`HAL ${
+                              pIdx + 1
+                            } — KETIK NAMA RUANGAN (MISAL: FOYER / LIVING ROOM)`}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setPageTitles((prev) => ({
+                                ...prev,
+                                [pIdx]: e.target.value,
+                              }))
+                            }
+                            onBlur={() =>
+                              void saveBoardSettings({ pageTitles })
+                            }
+                            className="w-full text-xs font-bold uppercase tracking-[0.18em] text-neutral-900 bg-transparent focus:outline-none select-text"
+                          />
+                          <span className="text-[10px] uppercase tracking-[0.16em] text-neutral-400 shrink-0">
+                            {getBoardDisplayLabel(activeBoardId, customBoards)}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* KOP BAWAH STUDIO (EDITABLE) */}
+                      {includeStudioFooter && (
+                        <div
+                          style={{
+                            height: footerHeightPx,
+                            paddingLeft: Math.round(18 * footerScale),
+                            paddingRight: Math.round(18 * footerScale),
+                            pointerEvents: "auto",
+                          }}
+                          className="absolute left-0 right-0 bottom-0 bg-white border-t border-neutral-900 flex items-center justify-between gap-3 z-[6]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <img
+                              src={STUDIO_LOGO_URL}
+                              alt="Logo"
+                              style={{
+                                height: Math.round(26 * footerScale),
+                                width: "auto",
+                              }}
+                              className="object-contain bg-transparent shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <input
+                                type="text"
+                                value={customFooterStudio}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onChange={(e) =>
+                                  setCustomFooterStudio(e.target.value)
+                                }
+                                onBlur={() =>
+                                  void saveBoardSettings({ customFooterStudio })
+                                }
+                                style={{
+                                  fontSize: `${Math.round(10 * footerScale)}px`,
+                                }}
+                                className="font-bold tracking-[0.2em] uppercase text-neutral-900 bg-transparent focus:outline-none block w-44 select-text"
+                              />
+                              <input
+                                type="text"
+                                value={customFooterSub}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onChange={(e) =>
+                                  setCustomFooterSub(e.target.value)
+                                }
+                                onBlur={() =>
+                                  void saveBoardSettings({ customFooterSub })
+                                }
+                                style={{
+                                  fontSize: `${Math.round(8 * footerScale)}px`,
+                                }}
+                                className="uppercase tracking-[0.14em] text-neutral-400 bg-transparent focus:outline-none block w-52 select-text"
+                              />
+                            </div>
+                          </div>
+                          <div className="text-center">
+                            <p
+                              style={{
+                                fontSize: `${Math.round(12 * footerScale)}px`,
+                              }}
+                              className="font-semibold text-neutral-900"
+                            >
+                              {project.name} —{" "}
+                              {pageTitles[pIdx] ||
+                                getBoardDisplayLabel(
+                                  activeBoardId,
+                                  customBoards
+                                )}
+                            </p>
+                            <p
+                              style={{
+                                fontSize: `${Math.round(9 * footerScale)}px`,
+                              }}
+                              className="text-neutral-500"
+                            >
+                              {project.category} • {project.status} (
+                              {project.progress}%)
+                            </p>
+                          </div>
+                          <div
                             style={{
                               fontSize: `${Math.round(9 * footerScale)}px`,
                             }}
-                            className="text-neutral-500"
+                            className="text-right text-neutral-500 shrink-0"
                           >
-                            {project.category} • {project.status} (
-                            {project.progress}%)
-                          </p>
+                            <p className="font-semibold text-neutral-800">
+                              {spec.label} • Hal. {pIdx + 1}/{pageCount}
+                            </p>
+                          </div>
                         </div>
-                        <div
-                          style={{
-                            fontSize: `${Math.round(9 * footerScale)}px`,
-                          }}
-                          className="text-right text-neutral-500 shrink-0"
-                        >
-                          <p className="font-semibold text-neutral-800">
-                            {spec.label} • Hal. {pIdx + 1}/{pageCount}
-                          </p>
-                        </div>
-                      </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+              {/* LAYER 1: FRAMES */}
+              {frames.map((raw) => {
+                const item = getMergedItem(raw);
+                const isSelected = selectedIds.indexOf(item.id) !== -1;
+                const isLocked = !!item.locked;
+                const w = item.width || 504;
+                const h = item.height || 360;
+                return (
+                  <div
+                    key={item.id}
+                    onPointerDown={(e) => startMultiItemDrag(e, item, w, h)}
+                    style={{
+                      left: item.x,
+                      top: item.y,
+                      width: w,
+                      height: h,
+                      zIndex: 5,
+                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                    }}
+                    className={`absolute bg-white/60 border-2 ${
+                      isSelected
+                        ? "border-neutral-900"
+                        : "border-dashed border-neutral-300"
+                    }`}
+                  >
+                    <div className="flex justify-between items-center px-3 py-1 border-b border-neutral-200/80 bg-neutral-50/70">
+                      <input
+                        type="text"
+                        defaultValue={item.title || "Area Zona"}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onBlur={(e) =>
+                          handleUpdateItemField(item.id, {
+                            title: e.target.value,
+                          })
+                        }
+                        className="text-xs font-semibold uppercase tracking-wider text-neutral-700 bg-transparent focus:outline-none w-full"
+                      />
+                      {isLocked && (
+                        <Lock size={12} className="text-amber-700 shrink-0" />
+                      )}
+                    </div>
+                    {isSelected && !isLocked && (
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setResizeState({
+                            id: item.id,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            origW: w,
+                            origH: h,
+                          });
+                        }}
+                        className="absolute right-0 bottom-0 w-4 h-4 bg-neutral-900 cursor-nwse-resize"
+                      />
                     )}
                   </div>
                 );
               })}
 
-            {/* LAYER 1: FRAMES */}
-            {frames.map((raw) => {
-              const item = getMergedItem(raw);
-              const isSelected = selectedIds.indexOf(item.id) !== -1;
-              const isLocked = !!item.locked;
-              const w = item.width || 504;
-              const h = item.height || 360;
-              return (
-                <div
-                  key={item.id}
-                  onPointerDown={(e) => startMultiItemDrag(e, item, w, h)}
-                  style={{
-                    left: item.x,
-                    top: item.y,
-                    width: w,
-                    height: h,
-                    zIndex: 5,
-                    pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                  }}
-                  className={`absolute bg-white/60 border-2 ${
-                    isSelected
-                      ? "border-neutral-900"
-                      : "border-dashed border-neutral-300"
-                  }`}
-                >
-                  <div className="flex justify-between items-center px-3 py-1 border-b border-neutral-200/80 bg-neutral-50/70">
-                    <input
-                      type="text"
-                      defaultValue={item.title || "Area Zona"}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onBlur={(e) =>
-                        handleUpdateItemField(item.id, {
-                          title: e.target.value,
-                        })
-                      }
-                      className="text-xs font-semibold uppercase tracking-wider text-neutral-700 bg-transparent focus:outline-none w-full"
-                    />
-                    {isLocked && (
-                      <Lock size={12} className="text-amber-700 shrink-0" />
-                    )}
-                  </div>
-                  {isSelected && !isLocked && (
+              {/* LAYER 2: POLIGON, HATCH, SIMBOL, FOTO, STICKY, TEKS */}
+              {cards.map((raw, idx) => {
+                const item = getMergedItem(raw);
+                const isSelected = selectedIds.indexOf(item.id) !== -1;
+                const isLocked = !!item.locked;
+                const zIdx = 15 + idx;
+                const op = typeof item.opacity === "number" ? item.opacity : 1;
+                const rot = item.rotation || 0;
+                const sx = item.flipX ? -1 : 1;
+                const sy = item.flipY ? -1 : 1;
+
+                if (item.type === "polygon") {
+                  const pts = getPolygonPoints(item);
+                  const pw = Math.max(24, item.width || 240);
+                  const ph = Math.max(24, item.height || 170);
+                  const col = item.color || "#dc2626";
+                  const pat = item.hatchPattern || "diagonal";
+                  const patId = `poly-pat-${item.id}`;
+                  const pointsStr = pts.map((p) => `${p.x},${p.y}`).join(" ");
+                  const center = getPolygonCentroid(pts);
+                  return (
                     <div
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setResizeState({
-                          id: item.id,
-                          startClientX: e.clientX,
-                          startClientY: e.clientY,
-                          origW: w,
-                          origH: h,
-                        });
+                      key={item.id}
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: pw,
+                        height: ph,
+                        opacity: op,
+                        transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        pointerEvents: "none",
                       }}
-                      className="absolute right-0 bottom-0 w-4 h-4 bg-neutral-900 cursor-nwse-resize"
-                    />
-                  )}
-                </div>
-              );
-            })}
-
-            {/* LAYER 2: POLIGON, HATCH, SIMBOL, FOTO, STICKY, TEKS */}
-            {cards.map((raw, idx) => {
-              const item = getMergedItem(raw);
-              const isSelected = selectedIds.indexOf(item.id) !== -1;
-              const isLocked = !!item.locked;
-              const zIdx = 15 + idx;
-              const op = typeof item.opacity === "number" ? item.opacity : 1;
-              const rot = item.rotation || 0;
-              const sx = item.flipX ? -1 : 1;
-              const sy = item.flipY ? -1 : 1;
-
-              if (item.type === "polygon") {
-                const pts = getPolygonPoints(item);
-                const pw = Math.max(24, item.width || 240);
-                const ph = Math.max(24, item.height || 170);
-                const col = item.color || "#dc2626";
-                const pat = item.hatchPattern || "diagonal";
-                const patId = `poly-pat-${item.id}`;
-                const pointsStr = pts.map((p) => `${p.x},${p.y}`).join(" ");
-                const center = getPolygonCentroid(pts);
-                return (
-                  <div
-                    key={item.id}
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: pw,
-                      height: ph,
-                      opacity: op,
-                      transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
-                      zIndex: isSelected ? 800 : zIdx,
-                      pointerEvents: "none",
-                    }}
-                    className="absolute overflow-visible"
-                  >
-                    <svg width={pw} height={ph} style={{ overflow: "visible" }}>
-                      <defs>
-                        {pat === "diagonal" && (
-                          <pattern
-                            id={patId}
-                            width="10"
-                            height="10"
-                            patternUnits="userSpaceOnUse"
-                            patternTransform="rotate(45)"
-                          >
-                            <line
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="10"
-                              stroke={col}
-                              strokeOpacity="0.55"
-                              strokeWidth="2"
-                            />
-                          </pattern>
-                        )}
-                        {pat === "cross" && (
-                          <pattern
-                            id={patId}
-                            width="10"
-                            height="10"
-                            patternUnits="userSpaceOnUse"
-                            patternTransform="rotate(45)"
-                          >
-                            <line
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="10"
-                              stroke={col}
-                              strokeOpacity="0.55"
-                              strokeWidth="1.8"
-                            />
-                            <line
-                              x1="0"
-                              y1="0"
-                              x2="10"
-                              y2="0"
-                              stroke={col}
-                              strokeOpacity="0.55"
-                              strokeWidth="1.8"
-                            />
-                          </pattern>
-                        )}
-                        {pat === "dots" && (
-                          <pattern
-                            id={patId}
-                            width="10"
-                            height="10"
-                            patternUnits="userSpaceOnUse"
-                          >
-                            <circle
-                              cx="5"
-                              cy="5"
-                              r="1.6"
-                              fill={col}
-                              fillOpacity="0.65"
-                            />
-                          </pattern>
-                        )}
-                      </defs>
-                      {pat !== "solid" && (
-                        <polygon
-                          points={pointsStr}
-                          fill={col}
-                          fillOpacity="0.1"
-                        />
-                      )}
-                      <polygon
-                        points={pointsStr}
-                        fill={pat === "solid" ? col : `url(#${patId})`}
-                        fillOpacity={pat === "solid" ? 0.22 : 1}
-                        stroke={col}
-                        strokeWidth={item.strokeWidth || 2.5}
-                        strokeLinejoin="round"
-                        style={{
-                          pointerEvents: isDrawingOrPanningMode
-                            ? "none"
-                            : "auto",
-                          cursor: isLocked ? "default" : "move",
-                        }}
-                        onPointerDown={(e) =>
-                          startMultiItemDrag(e, item, pw, ph)
-                        }
-                      />
-                      {item.content && (
-                        <text
-                          x={center.x}
-                          y={center.y}
-                          textAnchor="middle"
-                          dominantBaseline="middle"
-                          fontSize="11"
-                          fontWeight="700"
-                          fill={col}
-                          stroke="#ffffff"
-                          strokeWidth="3"
-                          paintOrder="stroke"
-                        >
-                          {item.content}
-                        </text>
-                      )}
-                      {isSelected &&
-                        !isLocked &&
-                        pts.map((p, edgeIdx) => {
-                          const nextP = pts[(edgeIdx + 1) % pts.length];
-                          const mx = (p.x + nextP.x) / 2;
-                          const my = (p.y + nextP.y) / 2;
-                          return (
-                            <g
-                              key={`m-${edgeIdx}`}
-                              style={{
-                                pointerEvents: "auto",
-                                cursor: "pointer",
-                              }}
-                              onPointerDown={(e) => {
-                                e.stopPropagation();
-                                void handleAddPolygonVertexAtEdge(
-                                  item,
-                                  edgeIdx
-                                );
-                              }}
+                      className="absolute overflow-visible"
+                    >
+                      <svg
+                        width={pw}
+                        height={ph}
+                        style={{ overflow: "visible" }}
+                      >
+                        <defs>
+                          {pat === "diagonal" && (
+                            <pattern
+                              id={patId}
+                              width="10"
+                              height="10"
+                              patternUnits="userSpaceOnUse"
+                              patternTransform="rotate(45)"
+                            >
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="10"
+                                stroke={col}
+                                strokeOpacity="0.55"
+                                strokeWidth="2"
+                              />
+                            </pattern>
+                          )}
+                          {pat === "cross" && (
+                            <pattern
+                              id={patId}
+                              width="10"
+                              height="10"
+                              patternUnits="userSpaceOnUse"
+                              patternTransform="rotate(45)"
+                            >
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="10"
+                                stroke={col}
+                                strokeOpacity="0.55"
+                                strokeWidth="1.8"
+                              />
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2="10"
+                                y2="0"
+                                stroke={col}
+                                strokeOpacity="0.55"
+                                strokeWidth="1.8"
+                              />
+                            </pattern>
+                          )}
+                          {pat === "dots" && (
+                            <pattern
+                              id={patId}
+                              width="10"
+                              height="10"
+                              patternUnits="userSpaceOnUse"
                             >
                               <circle
-                                cx={mx}
-                                cy={my}
-                                r={7 / Math.max(0.45, zoom)}
-                                fill="#171717"
-                                stroke="#ffffff"
-                                strokeWidth={1.5 / Math.max(0.45, zoom)}
+                                cx="5"
+                                cy="5"
+                                r="1.6"
+                                fill={col}
+                                fillOpacity="0.65"
                               />
-                              <text
-                                x={mx}
-                                y={my + 1 / Math.max(0.45, zoom)}
-                                textAnchor="middle"
-                                dominantBaseline="middle"
-                                fontSize={10 / Math.max(0.45, zoom)}
-                                fontWeight="700"
-                                fill="#ffffff"
-                              >
-                                +
-                              </text>
-                            </g>
-                          );
-                        })}
-                      {isSelected &&
-                        !isLocked &&
-                        pts.map((p, vIdx) => (
-                          <circle
-                            key={`v-${vIdx}`}
-                            cx={p.x}
-                            cy={p.y}
-                            r={7 / Math.max(0.45, zoom)}
-                            fill="#ffffff"
-                            stroke="#171717"
-                            strokeWidth={2 / Math.max(0.45, zoom)}
-                            style={{ pointerEvents: "auto", cursor: "grab" }}
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                              setVertexDragState({
-                                id: item.id,
-                                vertexIdx: vIdx,
-                                startClientX: e.clientX,
-                                startClientY: e.clientY,
-                                origX: item.x,
-                                origY: item.y,
-                                origPoints: pts.map((pt) => ({ ...pt })),
-                              });
-                            }}
-                            onDoubleClick={(e) => {
-                              e.stopPropagation();
-                              void handleRemovePolygonVertex(item, vIdx);
-                            }}
+                            </pattern>
+                          )}
+                        </defs>
+                        {pat !== "solid" && (
+                          <polygon
+                            points={pointsStr}
+                            fill={col}
+                            fillOpacity="0.1"
                           />
-                        ))}
-                    </svg>
-                  </div>
-                );
-              }
-
-              if (item.type === "hatch") {
-                const hw = item.width || 240;
-                const hh = item.height || 168;
-                const col = item.color || "#dc2626";
-                return (
-                  <div
-                    key={item.id}
-                    onPointerDown={(e) => startMultiItemDrag(e, item, hw, hh)}
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: hw,
-                      height: hh,
-                      opacity: op,
-                      transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
-                      zIndex: isSelected ? 800 : zIdx,
-                      border: `${item.strokeWidth || 2}px solid ${col}`,
-                      ...getHatchCss(item.hatchPattern || "diagonal", col),
-                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                    }}
-                    className={`absolute flex items-center justify-center ${
-                      isLocked ? "cursor-default" : "cursor-move"
-                    } ${
-                      isSelected ? "outline outline-2 outline-blue-600" : ""
-                    }`}
-                  >
-                    {item.content && (
-                      <span
-                        style={{ color: col, borderColor: col }}
-                        className="bg-white/90 border px-2 py-0.5 text-[10px] font-bold uppercase pointer-events-none"
-                      >
-                        {item.content}
-                      </span>
-                    )}
-                    {isSelected && !isLocked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setResizeState({
-                            id: item.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origW: hw,
-                            origH: hh,
-                          });
-                        }}
-                        className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
-                      />
-                    )}
-                  </div>
-                );
-              }
-
-              if (item.type === "symbol") {
-                const def = getSymbolDef(item.symbolId);
-                const symW = item.width || def.defaultW;
-                const symH = item.height || def.defaultH;
-                return (
-                  <div
-                    key={item.id}
-                    onPointerDown={(e) =>
-                      startMultiItemDrag(e, item, symW, symH)
-                    }
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: symW,
-                      height: symH,
-                      opacity: op,
-                      zIndex: isSelected ? 800 : zIdx,
-                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                    }}
-                    className={`absolute bg-transparent flex items-center justify-center ${
-                      isLocked ? "cursor-default" : "cursor-move"
-                    } ${
-                      isSelected
-                        ? "outline outline-1.5 outline-dashed outline-blue-600"
-                        : ""
-                    }`}
-                  >
-                    <div
-                      style={{
-                        transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
-                      }}
-                      className="w-full h-full flex items-center justify-center"
-                    >
-                      <ArchSymbolGraphic
-                        symId={item.symbolId}
-                        text1={item.content}
-                        text2={item.text2}
-                        text3={item.text3}
-                        color={item.color}
-                        strokeWidth={item.strokeWidth || 2}
-                      />
-                    </div>
-                    {isSelected && !isLocked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setResizeState({
-                            id: item.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origW: symW,
-                            origH: symH,
-                          });
-                        }}
-                        className="absolute right-0 bottom-0 w-3 h-3 bg-blue-600 cursor-nwse-resize"
-                      />
-                    )}
-                  </div>
-                );
-              }
-
-              if (item.type === "sticky") {
-                const pal =
-                  STICKY_COLORS.find((c) => c.id === item.color) ||
-                  STICKY_COLORS[0];
-                const sw = item.width || 216;
-                const sh = item.height || 168;
-                return (
-                  <div
-                    key={item.id}
-                    onPointerDown={(e) => startMultiItemDrag(e, item, sw, sh)}
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: sw,
-                      height: sh,
-                      opacity: op,
-                      transform: `rotate(${rot}deg)`,
-                      zIndex: isSelected ? 800 : zIdx,
-                      backgroundColor: pal.bg,
-                      borderColor: isSelected ? "#2563eb" : pal.border,
-                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                    }}
-                    className="absolute border-2 shadow-md flex flex-col"
-                  >
-                    <div className="flex justify-between items-center px-2.5 py-1.5 border-b border-black/10">
-                      <span className="text-[10px] font-medium text-neutral-700 truncate">
-                        {item.authorName || "Tim"}
-                      </span>
-                      {isLocked && (
-                        <Lock size={11} className="text-amber-800 shrink-0" />
-                      )}
-                    </div>
-                    <textarea
-                      defaultValue={item.content || ""}
-                      placeholder="Tulis catatan..."
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onBlur={(e) =>
-                        handleUpdateItemField(item.id, {
-                          content: e.target.value,
-                        })
-                      }
-                      className="flex-1 w-full p-2.5 bg-transparent text-xs text-neutral-900 resize-none focus:outline-none select-text"
-                    />
-                    {isSelected && !isLocked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setResizeState({
-                            id: item.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origW: sw,
-                            origH: sh,
-                          });
-                        }}
-                        className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
-                      />
-                    )}
-                  </div>
-                );
-              }
-
-              if (item.type === "image") {
-                const cardW = item.width || 360;
-                const cardH = item.height || 240;
-                const crop = item.crop;
-                const fitted =
-                  crop && crop.w > 0 && crop.h > 0
-                    ? computeFittedCropBox(cardW, cardH, crop.aspect || 1)
-                    : null;
-                return (
-                  <div
-                    key={item.id}
-                    onPointerDown={(e) =>
-                      startMultiItemDrag(e, item, cardW, cardH)
-                    }
-                    style={{
-                      left: item.x,
-                      top: item.y,
-                      width: cardW,
-                      height: cardH,
-                      opacity: op,
-                      transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
-                      zIndex: isSelected ? 800 : zIdx,
-                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                    }}
-                    className={`absolute bg-transparent flex items-center justify-center ${
-                      isLocked ? "cursor-default" : "cursor-move"
-                    } ${
-                      isSelected
-                        ? isLocked
-                          ? "outline outline-2 outline-amber-600"
-                          : "outline outline-2 outline-blue-600"
-                        : ""
-                    }`}
-                  >
-                    {crop && fitted ? (
-                      <div
-                        style={{
-                          position: "relative",
-                          width: fitted.fitW,
-                          height: fitted.fitH,
-                          overflow: "hidden",
-                        }}
-                      >
-                        <img
-                          src={item.content}
-                          alt={item.title || "Whiteboard"}
-                          draggable={false}
+                        )}
+                        <polygon
+                          points={pointsStr}
+                          fill={pat === "solid" ? col : `url(#${patId})`}
+                          fillOpacity={pat === "solid" ? 0.22 : 1}
+                          stroke={col}
+                          strokeWidth={item.strokeWidth || 2.5}
+                          strokeLinejoin="round"
                           style={{
-                            position: "absolute",
-                            width: `${(100 / crop.w) * 100}%`,
-                            height: `${(100 / crop.h) * 100}%`,
-                            left: `${(-crop.x / crop.w) * 100}%`,
-                            top: `${(-crop.y / crop.h) * 100}%`,
-                            maxWidth: "none",
-                            maxHeight: "none",
+                            pointerEvents: isDrawingOrPanningMode
+                              ? "none"
+                              : "auto",
+                            cursor: isLocked ? "default" : "move",
                           }}
-                          className="pointer-events-none block"
+                          onPointerDown={(e) =>
+                            startMultiItemDrag(e, item, pw, ph)
+                          }
                         />
-                      </div>
-                    ) : (
-                      <img
-                        src={item.content}
-                        alt={item.title || "Whiteboard"}
-                        draggable={false}
-                        className="w-full h-full object-contain pointer-events-none block"
-                      />
-                    )}
-                    {isLocked && !isSelected && (
-                      <span className="absolute top-1.5 right-1.5 bg-neutral-900/75 text-white p-1 rounded-sm pointer-events-none">
-                        <Lock size={10} />
-                      </span>
-                    )}
-                    {isSelected && !isLocked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          setResizeState({
-                            id: item.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origW: cardW,
-                            origH: cardH,
-                          });
-                        }}
-                        className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-blue-600 cursor-nwse-resize"
-                      />
-                    )}
-                  </div>
-                );
-              }
+                        {item.content && (
+                          <text
+                            x={center.x}
+                            y={center.y}
+                            textAnchor="middle"
+                            dominantBaseline="middle"
+                            fontSize="11"
+                            fontWeight="700"
+                            fill={col}
+                            stroke="#ffffff"
+                            strokeWidth="3"
+                            paintOrder="stroke"
+                          >
+                            {item.content}
+                          </text>
+                        )}
+                        {isSelected &&
+                          !isLocked &&
+                          pts.map((p, edgeIdx) => {
+                            const nextP = pts[(edgeIdx + 1) % pts.length];
+                            const mx = (p.x + nextP.x) / 2;
+                            const my = (p.y + nextP.y) / 2;
+                            return (
+                              <g
+                                key={`m-${edgeIdx}`}
+                                style={{
+                                  pointerEvents: "auto",
+                                  cursor: "pointer",
+                                }}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  void handleAddPolygonVertexAtEdge(
+                                    item,
+                                    edgeIdx
+                                  );
+                                }}
+                              >
+                                <circle
+                                  cx={mx}
+                                  cy={my}
+                                  r={7 / Math.max(0.45, zoom)}
+                                  fill="#171717"
+                                  stroke="#ffffff"
+                                  strokeWidth={1.5 / Math.max(0.45, zoom)}
+                                />
+                                <text
+                                  x={mx}
+                                  y={my + 1 / Math.max(0.45, zoom)}
+                                  textAnchor="middle"
+                                  dominantBaseline="middle"
+                                  fontSize={10 / Math.max(0.45, zoom)}
+                                  fontWeight="700"
+                                  fill="#ffffff"
+                                >
+                                  +
+                                </text>
+                              </g>
+                            );
+                          })}
+                        {isSelected &&
+                          !isLocked &&
+                          pts.map((p, vIdx) => (
+                            <circle
+                              key={`v-${vIdx}`}
+                              cx={p.x}
+                              cy={p.y}
+                              r={7 / Math.max(0.45, zoom)}
+                              fill="#ffffff"
+                              stroke="#171717"
+                              strokeWidth={2 / Math.max(0.45, zoom)}
+                              style={{ pointerEvents: "auto", cursor: "grab" }}
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                setVertexDragState({
+                                  id: item.id,
+                                  vertexIdx: vIdx,
+                                  startClientX: e.clientX,
+                                  startClientY: e.clientY,
+                                  origX: item.x,
+                                  origY: item.y,
+                                  origPoints: pts.map((pt) => ({ ...pt })),
+                                });
+                              }}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                void handleRemovePolygonVertex(item, vIdx);
+                              }}
+                            />
+                          ))}
+                      </svg>
+                    </div>
+                  );
+                }
 
-              const tw = item.width || 220;
-              const th = item.height || 42;
-              return (
-                <div
-                  key={item.id}
-                  onPointerDown={(e) => startMultiItemDrag(e, item, tw, th)}
-                  style={{
-                    left: item.x,
-                    top: item.y,
-                    minWidth: 160,
-                    opacity: op,
-                    transform: `rotate(${rot}deg)`,
-                    zIndex: isSelected ? 800 : zIdx,
-                    pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
-                  }}
-                  className={`absolute px-2 py-1 border ${
-                    isLocked ? "cursor-default" : "cursor-move"
-                  } ${
-                    isSelected
-                      ? "border-blue-600 bg-white/80"
-                      : "border-transparent hover:border-neutral-300"
-                  }`}
-                >
-                  <input
-                    type="text"
-                    value={item.content || ""}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onChange={(e) =>
-                      void handleUpdateItemField(item.id, {
-                        content: e.target.value,
-                      })
-                    }
-                    style={{
-                      fontSize: `${item.fontSize || 20}px`,
-                      color: item.color || "#171717",
-                    }}
-                    className="font-bold bg-transparent focus:outline-none select-text"
-                  />
-                </div>
-              );
-            })}
-
-            {/* GARIS PANDUAN RATA OTOMATIS */}
-            {activeGuides.map((g, idx) =>
-              g.axis === "x" ? (
-                <div
-                  key={`gx-${idx}`}
-                  style={{
-                    left: g.pos,
-                    top: -2000,
-                    width: 1.5,
-                    height: 8000,
-                    pointerEvents: "none",
-                  }}
-                  className="absolute bg-sky-500/85 z-[850]"
-                />
-              ) : (
-                <div
-                  key={`gy-${idx}`}
-                  style={{
-                    left: -2000,
-                    top: g.pos,
-                    width: 12000,
-                    height: 1.5,
-                    pointerEvents: "none",
-                  }}
-                  className="absolute bg-sky-500/85 z-[850]"
-                />
-              )
-            )}
-
-            {/* LAYER 3: CORETAN PENA & APPLE PENCIL (SMOOTH CURVE) */}
-            <svg
-              className="absolute top-0 left-0 overflow-visible z-[900]"
-              width="1"
-              height="1"
-              style={{ pointerEvents: "none" }}
-            >
-              {strokes.map((s) => (
-                <path
-                  key={s.id}
-                  d={pointsToSmoothSvgPath(s.points || [])}
-                  fill="none"
-                  stroke={s.color || "#dc2626"}
-                  strokeWidth={s.strokeWidth || 3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{
-                    pointerEvents: tool === "eraser" ? "stroke" : "none",
-                    cursor: tool === "eraser" ? "pointer" : "default",
-                  }}
-                  onPointerDown={(e) => {
-                    if (tool === "eraser") {
-                      e.stopPropagation();
-                      void handleDeleteItem(s.id);
-                    }
-                  }}
-                />
-              ))}
-              {activeStroke && (
-                <path
-                  d={pointsToSmoothSvgPath(activeStroke)}
-                  fill="none"
-                  stroke={penColor}
-                  strokeWidth={penWidth}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              )}
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      {/* PANEL PROPERTI PRO (KANAN) */}
-      {showInspector && (
-        <aside className="w-72 bg-white border-l border-neutral-200 flex flex-col shrink-0 z-30 overflow-y-auto">
-          <div className="px-4 py-3 border-b border-neutral-200 flex justify-between items-center bg-neutral-50">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-800 flex items-center gap-1.5">
-              <Sliders size={13} /> Properti{" "}
-              {selectedIds.length > 1
-                ? `(${selectedIds.length} Objek)`
-                : "Objek"}
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowInspector(false)}
-              className="text-neutral-400 hover:text-neutral-900 cursor-pointer"
-            >
-              <X size={15} />
-            </button>
-          </div>
-
-          {selectedIds.length > 1 ? (
-            <div className="p-4 space-y-3 text-xs">
-              <p className="font-semibold text-neutral-900">
-                {selectedIds.length} objek terpilih (Multi-Select)
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleGroupSelected()}
-                  className="py-2 px-2 bg-neutral-900 text-white text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Group size={12} /> Group (Ctrl+G)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleUngroupSelected()}
-                  className="py-2 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Ungroup size={12} /> Ungroup
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopySelected}
-                  className="py-2 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase tracking-wider inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Copy size={12} /> Copy (Ctrl+C)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDuplicateSelected()}
-                  className="py-2 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase tracking-wider inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Copy size={12} /> Duplikat
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleDeleteItemsByIds(selectedIds, true)}
-                className="w-full py-2 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <Trash2 size={12} /> Hapus Semua Terpilih
-              </button>
-            </div>
-          ) : !selectedItem ? (
-            <div className="p-5 text-xs text-neutral-500 space-y-2.5">
-              <p className="font-medium text-neutral-800">
-                Belum ada objek dipilih.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowSiteMapModal(true)}
-                className="w-full py-2 px-3 bg-sky-700 hover:bg-sky-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <MapIcon size={14} /> Ambil Peta Google Maps
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleAddSitePolygon()}
-                className="w-full py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Hexagon size={14} /> Poligon Site Bebas
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSymbolModal(true)}
-                className="w-full py-2 px-3 bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Compass size={14} /> Scrapbook Simbol
-              </button>
-              {clipboardItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handlePasteInternalClipboard()}
-                  className="w-full py-2 px-3 border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-900 text-[11px] uppercase tracking-wider font-semibold cursor-pointer"
-                >
-                  Tempel Clipboard ({clipboardItems.length})
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="p-4 space-y-4 text-xs">
-              <div className="space-y-2 pb-3 border-b border-neutral-200">
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500">
-                    {selectedItem.type === "symbol"
-                      ? getSymbolDef(selectedItem.symbolId).label
-                      : selectedItem.type === "polygon"
-                      ? `Poligon (${
-                          getPolygonPoints(selectedItem).length
-                        } Titik)`
-                      : selectedItem.type}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleUpdateItemField(selectedItem.id, {
-                        locked: !selectedItem.locked,
-                      })
-                    }
-                    className={`px-2 py-1 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
-                      selectedItem.locked
-                        ? "bg-amber-500 text-neutral-950 border-amber-500 font-semibold"
-                        : "bg-white text-neutral-700 border-neutral-300"
-                    }`}
-                  >
-                    {selectedItem.locked ? (
-                      <Lock size={11} />
-                    ) : (
-                      <Unlock size={11} />
-                    )}
-                    {selectedItem.locked ? "Terkunci" : "Lock"}
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleCopySelected}
-                    className="py-1.5 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Copy size={11} /> Copy
-                  </button>
-                  {selectedItem.type === "image" && !selectedItem.locked ? (
-                    <button
-                      type="button"
-                      onClick={() => setCropTargetItem(selectedItem)}
-                      className="py-1.5 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <Crop size={11} /> Crop
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!!selectedItem.locked}
-                      onClick={() => void handleDeleteItem(selectedItem.id)}
-                      className="py-1.5 px-2 border border-rose-200 bg-rose-50 text-rose-700 text-[10px] uppercase inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
-                    >
-                      <Trash2 size={11} /> Hapus
-                    </button>
-                  )}
-                </div>
-                {selectedItem.groupId && (
-                  <button
-                    type="button"
-                    onClick={() => void handleUngroupSelected()}
-                    className="w-full py-1.5 border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 text-[10px] uppercase font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Ungroup size={11} /> Pecah Group
-                  </button>
-                )}
-              </div>
-
-              {(selectedItem.type === "hatch" ||
-                selectedItem.type === "polygon") && (
-                <div className="space-y-2 pb-3 border-b border-neutral-200">
-                  <input
-                    type="text"
-                    value={selectedItem.content || ""}
-                    onChange={(e) =>
-                      void handleUpdateItemField(selectedItem.id, {
-                        content: e.target.value,
-                      })
-                    }
-                    placeholder="Label Zona"
-                    className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
-                  />
-                  <div className="grid grid-cols-2 gap-1">
-                    {(
-                      ["diagonal", "cross", "dots", "solid"] as HatchPatternId[]
-                    ).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() =>
-                          void handleUpdateItemField(selectedItem.id, {
-                            hatchPattern: p,
-                          })
-                        }
-                        className={`py-1 text-[10px] uppercase border cursor-pointer ${
-                          (selectedItem.hatchPattern || "diagonal") === p
-                            ? "bg-neutral-900 text-white border-neutral-900"
-                            : "bg-white text-neutral-600 border-neutral-300"
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {selectedItem.type === "symbol" &&
-                (() => {
-                  const sDef = getSymbolDef(selectedItem.symbolId);
+                if (item.type === "hatch") {
+                  const hw = item.width || 240;
+                  const hh = item.height || 168;
+                  const col = item.color || "#dc2626";
                   return (
-                    <div className="space-y-2 pb-3 border-b border-neutral-200">
-                      {sDef.text3Label && (
-                        <input
-                          type="text"
-                          value={selectedItem.text3 || ""}
-                          onChange={(e) =>
-                            void handleUpdateItemField(selectedItem.id, {
-                              text3: e.target.value,
-                            })
-                          }
-                          placeholder={sDef.text3Label}
-                          className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
-                        />
+                    <div
+                      key={item.id}
+                      onPointerDown={(e) => startMultiItemDrag(e, item, hw, hh)}
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: hw,
+                        height: hh,
+                        opacity: op,
+                        transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        border: `${item.strokeWidth || 2}px solid ${col}`,
+                        ...getHatchCss(item.hatchPattern || "diagonal", col),
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                      }}
+                      className={`absolute flex items-center justify-center ${
+                        isLocked ? "cursor-default" : "cursor-move"
+                      } ${
+                        isSelected ? "outline outline-2 outline-blue-600" : ""
+                      }`}
+                    >
+                      {item.content && (
+                        <span
+                          style={{ color: col, borderColor: col }}
+                          className="bg-white/90 border px-2 py-0.5 text-[10px] font-bold uppercase pointer-events-none"
+                        >
+                          {item.content}
+                        </span>
                       )}
-                      {sDef.text1Label && (
-                        <input
-                          type="text"
-                          value={selectedItem.content || ""}
-                          onChange={(e) =>
-                            void handleUpdateItemField(selectedItem.id, {
-                              content: e.target.value,
-                            })
-                          }
-                          placeholder={sDef.text1Label}
-                          className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
-                        />
-                      )}
-                      {sDef.text2Label && (
-                        <input
-                          type="text"
-                          value={selectedItem.text2 || ""}
-                          onChange={(e) =>
-                            void handleUpdateItemField(selectedItem.id, {
-                              text2: e.target.value,
-                            })
-                          }
-                          placeholder={sDef.text2Label}
-                          className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: hw,
+                              origH: hh,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
                         />
                       )}
                     </div>
                   );
-                })()}
+                }
 
-              {(selectedItem.type === "symbol" ||
-                selectedItem.type === "text" ||
-                selectedItem.type === "hatch" ||
-                selectedItem.type === "polygon") && (
-                <div className="space-y-2 pb-3 border-b border-neutral-200">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {QUICK_PRO_COLORS.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() =>
-                          void handleUpdateItemField(selectedItem.id, {
-                            color: hex,
+                if (item.type === "symbol") {
+                  const def = getSymbolDef(item.symbolId);
+                  const symW = item.width || def.defaultW;
+                  const symH = item.height || def.defaultH;
+                  return (
+                    <div
+                      key={item.id}
+                      onPointerDown={(e) =>
+                        startMultiItemDrag(e, item, symW, symH)
+                      }
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: symW,
+                        height: symH,
+                        opacity: op,
+                        zIndex: isSelected ? 800 : zIdx,
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                      }}
+                      className={`absolute bg-transparent flex items-center justify-center ${
+                        isLocked ? "cursor-default" : "cursor-move"
+                      } ${
+                        isSelected
+                          ? "outline outline-1.5 outline-dashed outline-blue-600"
+                          : ""
+                      }`}
+                    >
+                      <div
+                        style={{
+                          transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
+                        }}
+                        className="w-full h-full flex items-center justify-center"
+                      >
+                        <ArchSymbolGraphic
+                          symId={item.symbolId}
+                          text1={item.content}
+                          text2={item.text2}
+                          text3={item.text3}
+                          color={item.color}
+                          strokeWidth={item.strokeWidth || 2}
+                        />
+                      </div>
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: symW,
+                              origH: symH,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3 h-3 bg-blue-600 cursor-nwse-resize"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                if (item.type === "sticky") {
+                  const pal =
+                    STICKY_COLORS.find((c) => c.id === item.color) ||
+                    STICKY_COLORS[0];
+                  const sw = item.width || 216;
+                  const sh = item.height || 168;
+                  return (
+                    <div
+                      key={item.id}
+                      onPointerDown={(e) => startMultiItemDrag(e, item, sw, sh)}
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: sw,
+                        height: sh,
+                        opacity: op,
+                        transform: `rotate(${rot}deg)`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        backgroundColor: pal.bg,
+                        borderColor: isSelected ? "#2563eb" : pal.border,
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                      }}
+                      className="absolute border-2 shadow-md flex flex-col"
+                    >
+                      <div className="flex justify-between items-center px-2.5 py-1.5 border-b border-black/10">
+                        <span className="text-[10px] font-medium text-neutral-700 truncate">
+                          {item.authorName || "Tim"}
+                        </span>
+                        {isLocked && (
+                          <Lock size={11} className="text-amber-800 shrink-0" />
+                        )}
+                      </div>
+                      <textarea
+                        defaultValue={item.content || ""}
+                        placeholder="Tulis catatan..."
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onBlur={(e) =>
+                          handleUpdateItemField(item.id, {
+                            content: e.target.value,
                           })
                         }
-                        style={{ backgroundColor: hex }}
-                        className="w-5 h-5 rounded-full border border-neutral-400 cursor-pointer"
+                        className="flex-1 w-full p-2.5 bg-transparent text-xs text-neutral-900 resize-none focus:outline-none select-text"
                       />
-                    ))}
-                    <input
-                      type="color"
-                      value={normalizeColorToHex(
-                        selectedItem.color || "#171717",
-                        "#171717"
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: sw,
+                              origH: sh,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-neutral-900 cursor-nwse-resize"
+                        />
                       )}
+                    </div>
+                  );
+                }
+
+                if (item.type === "image") {
+                  const cardW = item.width || 360;
+                  const cardH = item.height || 240;
+                  const crop = item.crop;
+                  const fitted =
+                    crop && crop.w > 0 && crop.h > 0
+                      ? computeFittedCropBox(cardW, cardH, crop.aspect || 1)
+                      : null;
+                  return (
+                    <div
+                      key={item.id}
+                      onPointerDown={(e) =>
+                        startMultiItemDrag(e, item, cardW, cardH)
+                      }
+                      style={{
+                        left: item.x,
+                        top: item.y,
+                        width: cardW,
+                        height: cardH,
+                        opacity: op,
+                        transform: `rotate(${rot}deg) scale(${sx}, ${sy})`,
+                        zIndex: isSelected ? 800 : zIdx,
+                        pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                      }}
+                      className={`absolute bg-transparent flex items-center justify-center ${
+                        isLocked ? "cursor-default" : "cursor-move"
+                      } ${
+                        isSelected
+                          ? isLocked
+                            ? "outline outline-2 outline-amber-600"
+                            : "outline outline-2 outline-blue-600"
+                          : ""
+                      }`}
+                    >
+                      {crop && fitted ? (
+                        <div
+                          style={{
+                            position: "relative",
+                            width: fitted.fitW,
+                            height: fitted.fitH,
+                            overflow: "hidden",
+                          }}
+                        >
+                          <img
+                            src={item.content}
+                            alt={item.title || "Whiteboard"}
+                            draggable={false}
+                            style={{
+                              position: "absolute",
+                              width: `${(100 / crop.w) * 100}%`,
+                              height: `${(100 / crop.h) * 100}%`,
+                              left: `${(-crop.x / crop.w) * 100}%`,
+                              top: `${(-crop.y / crop.h) * 100}%`,
+                              maxWidth: "none",
+                              maxHeight: "none",
+                            }}
+                            className="pointer-events-none block"
+                          />
+                        </div>
+                      ) : (
+                        <img
+                          src={item.content}
+                          alt={item.title || "Whiteboard"}
+                          draggable={false}
+                          className="w-full h-full object-contain pointer-events-none block"
+                        />
+                      )}
+                      {isLocked && !isSelected && (
+                        <span className="absolute top-1.5 right-1.5 bg-neutral-900/75 text-white p-1 rounded-sm pointer-events-none">
+                          <Lock size={10} />
+                        </span>
+                      )}
+                      {isSelected && !isLocked && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setResizeState({
+                              id: item.id,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              origW: cardW,
+                              origH: cardH,
+                            });
+                          }}
+                          className="absolute right-0 bottom-0 w-3.5 h-3.5 bg-blue-600 cursor-nwse-resize"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                const tw = item.width || 220;
+                const th = item.height || 42;
+                return (
+                  <div
+                    key={item.id}
+                    onPointerDown={(e) => startMultiItemDrag(e, item, tw, th)}
+                    style={{
+                      left: item.x,
+                      top: item.y,
+                      minWidth: 160,
+                      opacity: op,
+                      transform: `rotate(${rot}deg)`,
+                      zIndex: isSelected ? 800 : zIdx,
+                      pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
+                    }}
+                    className={`absolute px-2 py-1 border ${
+                      isLocked ? "cursor-default" : "cursor-move"
+                    } ${
+                      isSelected
+                        ? "border-blue-600 bg-white/80"
+                        : "border-transparent hover:border-neutral-300"
+                    }`}
+                  >
+                    <input
+                      type="text"
+                      value={item.content || ""}
+                      onPointerDown={(e) => e.stopPropagation()}
                       onChange={(e) =>
-                        void handleUpdateItemField(selectedItem.id, {
-                          color: e.target.value,
+                        void handleUpdateItemField(item.id, {
+                          content: e.target.value,
                         })
                       }
-                      className="w-6 h-6 p-0 border border-neutral-300 cursor-pointer ml-auto"
+                      style={{
+                        fontSize: `${item.fontSize || 20}px`,
+                        color: item.color || "#171717",
+                      }}
+                      className="font-bold bg-transparent focus:outline-none select-text"
                     />
                   </div>
-                </div>
+                );
+              })}
+
+              {/* GARIS PANDUAN RATA OTOMATIS */}
+              {activeGuides.map((g, idx) =>
+                g.axis === "x" ? (
+                  <div
+                    key={`gx-${idx}`}
+                    style={{
+                      left: g.pos,
+                      top: -2000,
+                      width: 1.5,
+                      height: 8000,
+                      pointerEvents: "none",
+                    }}
+                    className="absolute bg-sky-500/85 z-[850]"
+                  />
+                ) : (
+                  <div
+                    key={`gy-${idx}`}
+                    style={{
+                      left: -2000,
+                      top: g.pos,
+                      width: 12000,
+                      height: 1.5,
+                      pointerEvents: "none",
+                    }}
+                    className="absolute bg-sky-500/85 z-[850]"
+                  />
+                )
               )}
 
-              <div className="space-y-2 pb-3 border-b border-neutral-200">
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="number"
-                    disabled={!!selectedItem.locked}
-                    value={Math.round(selectedItem.x || 0)}
-                    onChange={(e) =>
-                      void handleUpdateItemField(selectedItem.id, {
-                        x: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="px-2 py-1 border border-neutral-300 text-xs"
-                    title="X"
-                  />
-                  <input
-                    type="number"
-                    disabled={!!selectedItem.locked}
-                    value={Math.round(selectedItem.y || 0)}
-                    onChange={(e) =>
-                      void handleUpdateItemField(selectedItem.id, {
-                        y: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="px-2 py-1 border border-neutral-300 text-xs"
-                    title="Y"
-                  />
-                  <input
-                    type="number"
-                    disabled={!!selectedItem.locked}
-                    value={Math.round(selectedItem.width || 0)}
-                    onChange={(e) => {
-                      const w = Math.max(36, Number(e.target.value) || 36);
-                      if (selectedItem.type === "polygon")
-                        void handleScalePolygonDimension(
-                          selectedItem,
-                          w,
-                          selectedItem.height || 170
-                        );
-                      else
-                        void handleUpdateItemField(selectedItem.id, {
-                          width: w,
-                        });
+              {/* LAYER 3: CORETAN PENA & APPLE PENCIL (SMOOTH CURVE) */}
+              <svg
+                className="absolute top-0 left-0 overflow-visible z-[900]"
+                width="1"
+                height="1"
+                style={{ pointerEvents: "none" }}
+              >
+                {strokes.map((s) => (
+                  <path
+                    key={s.id}
+                    d={pointsToSmoothSvgPath(s.points || [])}
+                    fill="none"
+                    stroke={s.color || "#dc2626"}
+                    strokeWidth={s.strokeWidth || 3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{
+                      pointerEvents: tool === "eraser" ? "stroke" : "none",
+                      cursor: tool === "eraser" ? "pointer" : "default",
                     }}
-                    className="px-2 py-1 border border-neutral-300 text-xs"
-                    title="Lebar"
-                  />
-                  <input
-                    type="number"
-                    disabled={!!selectedItem.locked}
-                    value={Math.round(selectedItem.height || 0)}
-                    onChange={(e) => {
-                      const h = Math.max(36, Number(e.target.value) || 36);
-                      if (selectedItem.type === "polygon")
-                        void handleScalePolygonDimension(
-                          selectedItem,
-                          selectedItem.width || 240,
-                          h
-                        );
-                      else
-                        void handleUpdateItemField(selectedItem.id, {
-                          height: h,
-                        });
+                    onPointerDown={(e) => {
+                      if (tool === "eraser") {
+                        e.stopPropagation();
+                        void handleDeleteItem(s.id);
+                      }
                     }}
-                    className="px-2 py-1 border border-neutral-300 text-xs"
-                    title="Tinggi"
                   />
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  <button
-                    type="button"
-                    disabled={!!selectedItem.locked}
-                    onClick={() =>
-                      void handleUpdateItemField(selectedItem.id, {
-                        rotation: ((selectedItem.rotation || 0) + 90) % 360,
-                      })
-                    }
-                    className="py-1 border border-neutral-300 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <RotateCw size={11} /> +90°
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!!selectedItem.locked}
-                    onClick={() =>
-                      void handleUpdateItemField(selectedItem.id, {
-                        flipX: !selectedItem.flipX,
-                      })
-                    }
-                    className="py-1 border border-neutral-300 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <FlipHorizontal size={11} /> H
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!!selectedItem.locked}
-                    onClick={() =>
-                      void handleUpdateItemField(selectedItem.id, {
-                        flipY: !selectedItem.flipY,
-                      })
-                    }
-                    className="py-1 border border-neutral-300 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <FlipVertical size={11} /> V
-                  </button>
-                </div>
-                <div className="grid grid-cols-4 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => void handleLayerOrder(selectedItem, "front")}
-                    className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
-                  >
-                    <ArrowUpToLine size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleLayerOrder(selectedItem, "up")}
-                    className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
-                  >
-                    <ChevronUp size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleLayerOrder(selectedItem, "down")}
-                    className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
-                  >
-                    <ChevronDown size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleLayerOrder(selectedItem, "back")}
-                    className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
-                  >
-                    <ArrowDownToLine size={12} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-1 text-[10px]">
-                <button
-                  type="button"
-                  disabled={!!selectedItem.locked}
-                  onClick={() =>
-                    void handleAlignItemToSheet(selectedItem, "left")
-                  }
-                  className="py-1 border border-neutral-300 cursor-pointer"
-                >
-                  Kiri
-                </button>
-                <button
-                  type="button"
-                  disabled={!!selectedItem.locked}
-                  onClick={() =>
-                    void handleAlignItemToSheet(selectedItem, "centerX")
-                  }
-                  className="py-1 border border-neutral-300 cursor-pointer"
-                >
-                  Tengah H
-                </button>
-                <button
-                  type="button"
-                  disabled={!!selectedItem.locked}
-                  onClick={() =>
-                    void handleAlignItemToSheet(selectedItem, "right")
-                  }
-                  className="py-1 border border-neutral-300 cursor-pointer"
-                >
-                  Kanan
-                </button>
-                <button
-                  type="button"
-                  disabled={!!selectedItem.locked}
-                  onClick={() =>
-                    void handleAlignItemToSheet(selectedItem, "top")
-                  }
-                  className="py-1 border border-neutral-300 cursor-pointer"
-                >
-                  Atas
-                </button>
-                <button
-                  type="button"
-                  disabled={!!selectedItem.locked}
-                  onClick={() =>
-                    void handleAlignItemToSheet(selectedItem, "centerY")
-                  }
-                  className="py-1 border border-neutral-300 cursor-pointer"
-                >
-                  Tengah V
-                </button>
-                <button
-                  type="button"
-                  disabled={!!selectedItem.locked}
-                  onClick={() =>
-                    void handleAlignItemToSheet(selectedItem, "bottom")
-                  }
-                  className="py-1 border border-neutral-300 cursor-pointer"
-                >
-                  Bawah
-                </button>
-              </div>
+                ))}
+                {activeStroke && (
+                  <path
+                    d={pointsToSmoothSvgPath(activeStroke)}
+                    fill="none"
+                    stroke={penColor}
+                    strokeWidth={penWidth}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </svg>
             </div>
-          )}
-        </aside>
-      )}
-    </div>
-
-    {/* MODALS */}
-    {showSiteMapModal && (
-      <SiteMapModal
-        onInsertMap={handleInsertSiteMap}
-        onClose={() => setShowSiteMapModal(false)}
-      />
-    )}
-    {showSymbolModal && (
-      <SymbolPickerModal
-        initialCategory={
-          activeBoardId === "site_analysis" ? "Analisa Site" : "all"
-        }
-        onInsert={handleInsertArchSymbol}
-        onClose={() => setShowSymbolModal(false)}
-      />
-    )}
-    {showCoverModal && (
-      <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-        <div className="bg-white border border-neutral-200 w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
-          <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
-            <h4 className="text-sm font-semibold uppercase tracking-wider">
-              Edit Cover
-            </h4>
-            <button
-              type="button"
-              onClick={() => setShowCoverModal(false)}
-              className="cursor-pointer"
-            >
-              <X size={18} />
-            </button>
           </div>
-          <form onSubmit={handleSaveCoverSettings} className="space-y-3">
-            <input
-              type="text"
-              value={coverSubtitle}
-              onChange={(e) => setCoverSubtitle(e.target.value)}
-              className="w-full px-3 py-2 border border-neutral-300 text-xs uppercase"
-            />
-            <div className="flex flex-wrap gap-1">
-              {COVER_SUBTITLE_PRESETS.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setCoverSubtitle(p)}
-                  className="px-2 py-0.5 text-[9px] border border-neutral-200 bg-neutral-50 cursor-pointer"
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-            <input
-              type="text"
-              value={coverTitle}
-              onChange={(e) => setCoverTitle(e.target.value)}
-              className="w-full px-3 py-2 border border-neutral-300 text-sm font-semibold uppercase"
-            />
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={coverDate}
-                onChange={(e) => setCoverDate(e.target.value)}
-                className="flex-1 px-3 py-2 border border-neutral-300 text-xs"
-              />
+        </div>
+
+        {/* PANEL PROPERTI PRO (KANAN) */}
+        {showInspector && (
+          <aside className="w-72 bg-white border-l border-neutral-200 flex flex-col shrink-0 z-30 overflow-y-auto">
+            <div className="px-4 py-3 border-b border-neutral-200 flex justify-between items-center bg-neutral-50">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-800 flex items-center gap-1.5">
+                <Sliders size={13} /> Properti{" "}
+                {selectedIds.length > 1
+                  ? `(${selectedIds.length} Objek)`
+                  : "Objek"}
+              </span>
               <button
                 type="button"
-                onClick={() => setCoverDate(formatTodayDDMMYYYY())}
-                className="px-3 py-2 text-[10px] border border-neutral-300 cursor-pointer"
+                onClick={() => setShowInspector(false)}
+                className="text-neutral-400 hover:text-neutral-900 cursor-pointer"
               >
-                Hari Ini
+                <X size={15} />
               </button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {COVER_BG_PRESETS.map((c) => (
+
+            {selectedIds.length > 1 ? (
+              <div className="p-4 space-y-3 text-xs">
+                <p className="font-semibold text-neutral-900">
+                  {selectedIds.length} objek terpilih (Multi-Select)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleGroupSelected()}
+                    className="py-2 px-2 bg-neutral-900 text-white text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Group size={12} /> Group (Ctrl+G)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleUngroupSelected()}
+                    className="py-2 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Ungroup size={12} /> Ungroup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopySelected}
+                    className="py-2 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase tracking-wider inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Copy size={12} /> Copy (Ctrl+C)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDuplicateSelected()}
+                    className="py-2 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase tracking-wider inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Copy size={12} /> Duplikat
+                  </button>
+                </div>
                 <button
-                  key={c.hex}
                   type="button"
-                  onClick={() => applyCoverBgColor(c.hex)}
-                  style={{ backgroundColor: c.hex }}
-                  className="w-6 h-6 rounded-full border border-neutral-400 cursor-pointer"
-                />
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="color"
-                value={safeCoverBg}
-                onChange={(e) => applyCoverBgColor(e.target.value)}
-                className="w-10 h-9 border border-neutral-300 cursor-pointer"
-              />
-              <input
-                type="text"
-                value={coverBgInput}
-                onChange={(e) => {
-                  setCoverBgInput(e.target.value);
-                  const c = normalizeColorToHex(e.target.value, "");
-                  if (c) setCoverBgColor(c);
-                }}
-                className="flex-1 px-3 py-2 border border-neutral-300 text-xs font-mono"
-              />
-              <button
-                type="button"
-                onClick={() => applyCoverBgColor(DEFAULT_COVER_BG)}
-                className="px-2.5 py-2 text-[10px] border border-neutral-300 cursor-pointer"
-              >
-                Default
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {(["auto", "light", "dark"] as CoverTextMode[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setCoverTextMode(m)}
-                  className={`py-1.5 text-xs border cursor-pointer ${
-                    coverTextMode === m
-                      ? "bg-neutral-900 text-white"
-                      : "bg-white"
-                  }`}
+                  onClick={() => void handleDeleteItemsByIds(selectedIds, true)}
+                  className="w-full py-2 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  {m}
+                  <Trash2 size={12} /> Hapus Semua Terpilih
                 </button>
-              ))}
-            </div>
-            <label className="flex items-center gap-2 text-xs cursor-pointer">
-              <input
-                type="checkbox"
-                checked={saveAsStudioDefault}
-                onChange={(e) => setSaveAsStudioDefault(e.target.checked)}
-              />
-              Jadikan default semua proyek
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
+              </div>
+            ) : !selectedItem ? (
+              <div className="p-5 text-xs text-neutral-500 space-y-2.5">
+                <p className="font-medium text-neutral-800">
+                  Belum ada objek dipilih.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowSiteMapModal(true)}
+                  className="w-full py-2 px-3 bg-sky-700 hover:bg-sky-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MapIcon size={14} /> Ambil Peta Google Maps
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleAddSitePolygon()}
+                  className="w-full py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Hexagon size={14} /> Poligon Site Bebas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSymbolModal(true)}
+                  className="w-full py-2 px-3 bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Compass size={14} /> Scrapbook Simbol
+                </button>
+                {clipboardItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteInternalClipboard()}
+                    className="w-full py-2 px-3 border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-900 text-[11px] uppercase tracking-wider font-semibold cursor-pointer"
+                  >
+                    Tempel Clipboard ({clipboardItems.length})
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="p-4 space-y-4 text-xs">
+                <div className="space-y-2 pb-3 border-b border-neutral-200">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500">
+                      {selectedItem.type === "symbol"
+                        ? getSymbolDef(selectedItem.symbolId).label
+                        : selectedItem.type === "polygon"
+                        ? `Poligon (${
+                            getPolygonPoints(selectedItem).length
+                          } Titik)`
+                        : selectedItem.type}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          locked: !selectedItem.locked,
+                        })
+                      }
+                      className={`px-2 py-1 text-[10px] uppercase tracking-wider border inline-flex items-center gap-1 cursor-pointer ${
+                        selectedItem.locked
+                          ? "bg-amber-500 text-neutral-950 border-amber-500 font-semibold"
+                          : "bg-white text-neutral-700 border-neutral-300"
+                      }`}
+                    >
+                      {selectedItem.locked ? (
+                        <Lock size={11} />
+                      ) : (
+                        <Unlock size={11} />
+                      )}
+                      {selectedItem.locked ? "Terkunci" : "Lock"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopySelected}
+                      className="py-1.5 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Copy size={11} /> Copy
+                    </button>
+                    {selectedItem.type === "image" && !selectedItem.locked ? (
+                      <button
+                        type="button"
+                        onClick={() => setCropTargetItem(selectedItem)}
+                        className="py-1.5 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-[10px] uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Crop size={11} /> Crop
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!!selectedItem.locked}
+                        onClick={() => void handleDeleteItem(selectedItem.id)}
+                        className="py-1.5 px-2 border border-rose-200 bg-rose-50 text-rose-700 text-[10px] uppercase inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        <Trash2 size={11} /> Hapus
+                      </button>
+                    )}
+                  </div>
+                  {selectedItem.groupId && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUngroupSelected()}
+                      className="w-full py-1.5 border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 text-[10px] uppercase font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Ungroup size={11} /> Pecah Group
+                    </button>
+                  )}
+                </div>
+
+                {(selectedItem.type === "hatch" ||
+                  selectedItem.type === "polygon") && (
+                  <div className="space-y-2 pb-3 border-b border-neutral-200">
+                    <input
+                      type="text"
+                      value={selectedItem.content || ""}
+                      onChange={(e) =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          content: e.target.value,
+                        })
+                      }
+                      placeholder="Label Zona"
+                      className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
+                    />
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          "diagonal",
+                          "cross",
+                          "dots",
+                          "solid",
+                        ] as HatchPatternId[]
+                      ).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              hatchPattern: p,
+                            })
+                          }
+                          className={`py-1 text-[10px] uppercase border cursor-pointer ${
+                            (selectedItem.hatchPattern || "diagonal") === p
+                              ? "bg-neutral-900 text-white border-neutral-900"
+                              : "bg-white text-neutral-600 border-neutral-300"
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedItem.type === "symbol" &&
+                  (() => {
+                    const sDef = getSymbolDef(selectedItem.symbolId);
+                    return (
+                      <div className="space-y-2 pb-3 border-b border-neutral-200">
+                        {sDef.text3Label && (
+                          <input
+                            type="text"
+                            value={selectedItem.text3 || ""}
+                            onChange={(e) =>
+                              void handleUpdateItemField(selectedItem.id, {
+                                text3: e.target.value,
+                              })
+                            }
+                            placeholder={sDef.text3Label}
+                            className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
+                          />
+                        )}
+                        {sDef.text1Label && (
+                          <input
+                            type="text"
+                            value={selectedItem.content || ""}
+                            onChange={(e) =>
+                              void handleUpdateItemField(selectedItem.id, {
+                                content: e.target.value,
+                              })
+                            }
+                            placeholder={sDef.text1Label}
+                            className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
+                          />
+                        )}
+                        {sDef.text2Label && (
+                          <input
+                            type="text"
+                            value={selectedItem.text2 || ""}
+                            onChange={(e) =>
+                              void handleUpdateItemField(selectedItem.id, {
+                                text2: e.target.value,
+                              })
+                            }
+                            placeholder={sDef.text2Label}
+                            className="w-full px-2.5 py-1.5 border border-neutral-300 text-xs select-text"
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {(selectedItem.type === "symbol" ||
+                  selectedItem.type === "text" ||
+                  selectedItem.type === "hatch" ||
+                  selectedItem.type === "polygon") && (
+                  <div className="space-y-2 pb-3 border-b border-neutral-200">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {QUICK_PRO_COLORS.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              color: hex,
+                            })
+                          }
+                          style={{ backgroundColor: hex }}
+                          className="w-5 h-5 rounded-full border border-neutral-400 cursor-pointer"
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={normalizeColorToHex(
+                          selectedItem.color || "#171717",
+                          "#171717"
+                        )}
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            color: e.target.value,
+                          })
+                        }
+                        className="w-6 h-6 p-0 border border-neutral-300 cursor-pointer ml-auto"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 pb-3 border-b border-neutral-200">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="number"
+                      disabled={!!selectedItem.locked}
+                      value={Math.round(selectedItem.x || 0)}
+                      onChange={(e) =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          x: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="px-2 py-1 border border-neutral-300 text-xs"
+                      title="X"
+                    />
+                    <input
+                      type="number"
+                      disabled={!!selectedItem.locked}
+                      value={Math.round(selectedItem.y || 0)}
+                      onChange={(e) =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          y: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="px-2 py-1 border border-neutral-300 text-xs"
+                      title="Y"
+                    />
+                    <input
+                      type="number"
+                      disabled={!!selectedItem.locked}
+                      value={Math.round(selectedItem.width || 0)}
+                      onChange={(e) => {
+                        const w = Math.max(36, Number(e.target.value) || 36);
+                        if (selectedItem.type === "polygon")
+                          void handleScalePolygonDimension(
+                            selectedItem,
+                            w,
+                            selectedItem.height || 170
+                          );
+                        else
+                          void handleUpdateItemField(selectedItem.id, {
+                            width: w,
+                          });
+                      }}
+                      className="px-2 py-1 border border-neutral-300 text-xs"
+                      title="Lebar"
+                    />
+                    <input
+                      type="number"
+                      disabled={!!selectedItem.locked}
+                      value={Math.round(selectedItem.height || 0)}
+                      onChange={(e) => {
+                        const h = Math.max(36, Number(e.target.value) || 36);
+                        if (selectedItem.type === "polygon")
+                          void handleScalePolygonDimension(
+                            selectedItem,
+                            selectedItem.width || 240,
+                            h
+                          );
+                        else
+                          void handleUpdateItemField(selectedItem.id, {
+                            height: h,
+                          });
+                      }}
+                      className="px-2 py-1 border border-neutral-300 text-xs"
+                      title="Tinggi"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          rotation: ((selectedItem.rotation || 0) + 90) % 360,
+                        })
+                      }
+                      className="py-1 border border-neutral-300 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <RotateCw size={11} /> +90°
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          flipX: !selectedItem.flipX,
+                        })
+                      }
+                      className="py-1 border border-neutral-300 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <FlipHorizontal size={11} /> H
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!selectedItem.locked}
+                      onClick={() =>
+                        void handleUpdateItemField(selectedItem.id, {
+                          flipY: !selectedItem.flipY,
+                        })
+                      }
+                      className="py-1 border border-neutral-300 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <FlipVertical size={11} /> V
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleLayerOrder(selectedItem, "front")
+                      }
+                      className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
+                    >
+                      <ArrowUpToLine size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleLayerOrder(selectedItem, "up")}
+                      className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
+                    >
+                      <ChevronUp size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleLayerOrder(selectedItem, "down")
+                      }
+                      className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
+                    >
+                      <ChevronDown size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleLayerOrder(selectedItem, "back")
+                      }
+                      className="py-1 border border-neutral-300 flex justify-center cursor-pointer"
+                    >
+                      <ArrowDownToLine size={12} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 text-[10px]">
+                  <button
+                    type="button"
+                    disabled={!!selectedItem.locked}
+                    onClick={() =>
+                      void handleAlignItemToSheet(selectedItem, "left")
+                    }
+                    className="py-1 border border-neutral-300 cursor-pointer"
+                  >
+                    Kiri
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!selectedItem.locked}
+                    onClick={() =>
+                      void handleAlignItemToSheet(selectedItem, "centerX")
+                    }
+                    className="py-1 border border-neutral-300 cursor-pointer"
+                  >
+                    Tengah H
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!selectedItem.locked}
+                    onClick={() =>
+                      void handleAlignItemToSheet(selectedItem, "right")
+                    }
+                    className="py-1 border border-neutral-300 cursor-pointer"
+                  >
+                    Kanan
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!selectedItem.locked}
+                    onClick={() =>
+                      void handleAlignItemToSheet(selectedItem, "top")
+                    }
+                    className="py-1 border border-neutral-300 cursor-pointer"
+                  >
+                    Atas
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!selectedItem.locked}
+                    onClick={() =>
+                      void handleAlignItemToSheet(selectedItem, "centerY")
+                    }
+                    className="py-1 border border-neutral-300 cursor-pointer"
+                  >
+                    Tengah V
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!selectedItem.locked}
+                    onClick={() =>
+                      void handleAlignItemToSheet(selectedItem, "bottom")
+                    }
+                    className="py-1 border border-neutral-300 cursor-pointer"
+                  >
+                    Bawah
+                  </button>
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* MODALS */}
+      {showSiteMapModal && (
+        <SiteMapModal
+          onInsertMap={handleInsertSiteMap}
+          onClose={() => setShowSiteMapModal(false)}
+        />
+      )}
+      {showSymbolModal && (
+        <SymbolPickerModal
+          initialCategory={
+            activeBoardId === "site_analysis" ? "Analisa Site" : "all"
+          }
+          onInsert={handleInsertArchSymbol}
+          onClose={() => setShowSymbolModal(false)}
+        />
+      )}
+      {showCoverModal && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-200 w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
+              <h4 className="text-sm font-semibold uppercase tracking-wider">
+                Edit Cover
+              </h4>
               <button
                 type="button"
                 onClick={() => setShowCoverModal(false)}
-                className="px-4 py-2 text-xs border border-neutral-300 cursor-pointer"
+                className="cursor-pointer"
               >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 text-xs bg-neutral-900 text-white font-semibold cursor-pointer"
-              >
-                Simpan
+                <X size={18} />
               </button>
             </div>
-          </form>
-        </div>
-      </div>
-    )}
-    {showImageModal && (
-      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-        <div className="bg-white border border-neutral-200 w-full max-w-md p-6 space-y-4 shadow-xl">
-          <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
-            <h4 className="text-sm font-semibold uppercase">
-              Pin Gambar lewat Link
-            </h4>
-            <button
-              type="button"
-              onClick={() => setShowImageModal(false)}
-              className="cursor-pointer"
-            >
-              <X size={18} />
-            </button>
+            <form onSubmit={handleSaveCoverSettings} className="space-y-3">
+              <input
+                type="text"
+                value={coverSubtitle}
+                onChange={(e) => setCoverSubtitle(e.target.value)}
+                className="w-full px-3 py-2 border border-neutral-300 text-xs uppercase"
+              />
+              <div className="flex flex-wrap gap-1">
+                {COVER_SUBTITLE_PRESETS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setCoverSubtitle(p)}
+                    className="px-2 py-0.5 text-[9px] border border-neutral-200 bg-neutral-50 cursor-pointer"
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={coverTitle}
+                onChange={(e) => setCoverTitle(e.target.value)}
+                className="w-full px-3 py-2 border border-neutral-300 text-sm font-semibold uppercase"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={coverDate}
+                  onChange={(e) => setCoverDate(e.target.value)}
+                  className="flex-1 px-3 py-2 border border-neutral-300 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCoverDate(formatTodayDDMMYYYY())}
+                  className="px-3 py-2 text-[10px] border border-neutral-300 cursor-pointer"
+                >
+                  Hari Ini
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {COVER_BG_PRESETS.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => applyCoverBgColor(c.hex)}
+                    style={{ backgroundColor: c.hex }}
+                    className="w-6 h-6 rounded-full border border-neutral-400 cursor-pointer"
+                  />
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="color"
+                  value={safeCoverBg}
+                  onChange={(e) => applyCoverBgColor(e.target.value)}
+                  className="w-10 h-9 border border-neutral-300 cursor-pointer"
+                />
+                <input
+                  type="text"
+                  value={coverBgInput}
+                  onChange={(e) => {
+                    setCoverBgInput(e.target.value);
+                    const c = normalizeColorToHex(e.target.value, "");
+                    if (c) setCoverBgColor(c);
+                  }}
+                  className="flex-1 px-3 py-2 border border-neutral-300 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => applyCoverBgColor(DEFAULT_COVER_BG)}
+                  className="px-2.5 py-2 text-[10px] border border-neutral-300 cursor-pointer"
+                >
+                  Default
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(["auto", "light", "dark"] as CoverTextMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setCoverTextMode(m)}
+                    className={`py-1.5 text-xs border cursor-pointer ${
+                      coverTextMode === m
+                        ? "bg-neutral-900 text-white"
+                        : "bg-white"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={saveAsStudioDefault}
+                  onChange={(e) => setSaveAsStudioDefault(e.target.checked)}
+                />
+                Jadikan default semua proyek
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCoverModal(false)}
+                  className="px-4 py-2 text-xs border border-neutral-300 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 text-xs bg-neutral-900 text-white font-semibold cursor-pointer"
+                >
+                  Simpan
+                </button>
+              </div>
+            </form>
           </div>
-          <form onSubmit={handleAddImageByUrl} className="space-y-3">
-            <input
-              type="url"
-              required
-              value={imageUrlInput}
-              onChange={(e) => setImageUrlInput(e.target.value)}
-              placeholder="Link Google Drive / URL Gambar"
-              className="w-full px-3 py-2 border border-neutral-300 text-xs"
-            />
-            <input
-              type="text"
-              value={imageCaptionInput}
-              onChange={(e) => setImageCaptionInput(e.target.value)}
-              placeholder="Keterangan (opsional)"
-              className="w-full px-3 py-2 border border-neutral-300 text-xs"
-            />
-            <div className="flex justify-end gap-2">
+        </div>
+      )}
+      {showImageModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-200 w-full max-w-md p-6 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
+              <h4 className="text-sm font-semibold uppercase">
+                Pin Gambar lewat Link
+              </h4>
               <button
                 type="button"
                 onClick={() => setShowImageModal(false)}
-                className="px-4 py-2 text-xs border border-neutral-300 cursor-pointer"
+                className="cursor-pointer"
               >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 text-xs bg-neutral-900 text-white cursor-pointer"
-              >
-                Tempel
+                <X size={18} />
               </button>
             </div>
-          </form>
+            <form onSubmit={handleAddImageByUrl} className="space-y-3">
+              <input
+                type="url"
+                required
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+                placeholder="Link Google Drive / URL Gambar"
+                className="w-full px-3 py-2 border border-neutral-300 text-xs"
+              />
+              <input
+                type="text"
+                value={imageCaptionInput}
+                onChange={(e) => setImageCaptionInput(e.target.value)}
+                placeholder="Keterangan (opsional)"
+                className="w-full px-3 py-2 border border-neutral-300 text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowImageModal(false)}
+                  className="px-4 py-2 text-xs border border-neutral-300 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs bg-neutral-900 text-white cursor-pointer"
+                >
+                  Tempel
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-      </div>
-    )}
-    {cropTargetItem && (
-      <CropImageModal
-        item={cropTargetItem}
-        onSave={handleSaveCrop}
-        onClose={() => setCropTargetItem(null)}
-      />
-    )}
-  </div>;
+      )}
+      {cropTargetItem && (
+        <CropImageModal
+          item={cropTargetItem}
+          onSave={handleSaveCrop}
+          onClose={() => setCropTargetItem(null)}
+        />
+      )}
+    </div>
+  );
 }
 
 function CropImageModal({
