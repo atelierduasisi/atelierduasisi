@@ -1631,7 +1631,21 @@ export default function App() {
         className="min-h-screen bg-white font-sans text-neutral-900 flex flex-col justify-between select-none"
         onContextMenu={(e) => e.preventDefault()}
       >
-        {showIntro && <IntroLoader onComplete={() => setShowIntro(false)} />}
+        {showIntro && (
+          <IntroLoader
+            images={filteredPortfolio.reduce((acc: string[], p: any) => {
+              if (p.cover) acc.push(p.cover);
+              if (Array.isArray(p.gallery)) {
+                p.gallery.forEach((g: any) => {
+                  const url = typeof g === "string" ? g : g?.url || g?.src;
+                  if (url) acc.push(url);
+                });
+              }
+              return acc;
+            }, [])}
+            onComplete={() => setShowIntro(false)}
+          />
+        )}
         <header className="bg-white/95 backdrop-blur-md border-b border-neutral-200 px-6 md:px-14 py-5 flex justify-between items-center sticky top-0 z-40">
           <div
             className="flex items-center gap-3.5 cursor-pointer group"
