@@ -3,6 +3,10 @@ import React, { useEffect, useState, useMemo } from "react";
 interface IntroLoaderProps {
   /** Daftar semua URL foto portofolio dari App.tsx */
   images?: string[];
+  /** URL foto pembuka yang wajib tampil pertama (Slow Bar) */
+  firstImage?: string;
+  /** Jumlah maksimal foto yang diputar (default 15) */
+  maxSlides?: number;
   /** Callback saat animasi selesai */
   onComplete: () => void;
   /** Jika true, animasi selalu diputar setiap refresh (untuk testing) */
@@ -33,18 +37,25 @@ type Phase = "box" | "flash" | "expand" | "exit" | "done";
 
 export default function IntroLoader({
   images,
+  firstImage,
+  maxSlides = 15,
   onComplete,
   forcePlay = false,
 }: IntroLoaderProps) {
-  // Acak seluruh foto portofolio dan ambil maksimal 8 foto agar ritme flash tetap artistik
+  // Kunci foto pertama (Slow Bar), lalu acak sisanya hingga maxSlides
   const slides = useMemo(() => {
     const valid = (images || []).filter(
       (url) => typeof url === "string" && url.trim().length > 0
     );
     const unique = Array.from(new Set(valid));
     const source = unique.length >= 3 ? unique : FALLBACK_IMAGES;
-    return shuffleArray(source).slice(0, 8);
-  }, [images]);
+
+    if (firstImage && firstImage.trim().length > 0) {
+      const rest = source.filter((url) => url !== firstImage);
+      return [firstImage, ...shuffleArray(rest)].slice(0, maxSlides);
+    }
+    return shuffleArray(source).slice(0, maxSlides);
+  }, [images, firstImage, maxSlides]);
 
   const [phase, setPhase] = useState<Phase>("box");
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
@@ -66,9 +77,11 @@ export default function IntroLoader({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const flashSpeed = slides.length > 6 ? 170 : 210;
+    // Kecepatan flash lebih cepat karena jumlah foto lebih banyak
+    const flashSpeed = slides.length > 10 ? 130 : 170;
     const tFlash = setTimeout(() => setPhase("flash"), 750);
 
+    // Beri jeda 300ms di foto pertama (Slow Bar) sebelum mulai flash cepat
     let flashInterval: ReturnType<typeof setInterval> | null = null;
     const tStartInterval = setTimeout(() => {
       let idx = 0;
@@ -80,9 +93,9 @@ export default function IntroLoader({
           clearInterval(flashInterval);
         }
       }, flashSpeed);
-    }, 780);
+    }, 1050);
 
-    const expandDelay = 750 + slides.length * flashSpeed + 160;
+    const expandDelay = 1050 + (slides.length - 1) * flashSpeed + 180;
     const tExpand = setTimeout(() => {
       if (flashInterval) clearInterval(flashInterval);
       setActiveSlideIdx(slides.length - 1);
