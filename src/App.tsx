@@ -40,6 +40,7 @@ import {
   X,
 } from "lucide-react";
 import { db } from "./firebase";
+import IntroLoader from "./IntroLoader";
 import InternshipManager from "./InternshipManager";
 import StaffStudioManager from "./StaffStudioManager";
 import ProjectWhiteboard from "./ProjectWhiteboard";
@@ -180,7 +181,7 @@ export default function App() {
   useEffect(() => {
     document.title = "Atelier Duasisi — Architecture & Interior Design Studio";
   }, []);
-
+  const [showIntro, setShowIntro] = useState(true);
   const [currentView, setCurrentView] = useState<
     "landing" | "login" | "portal"
   >("landing");
@@ -1630,6 +1631,7 @@ export default function App() {
         className="min-h-screen bg-white font-sans text-neutral-900 flex flex-col justify-between select-none"
         onContextMenu={(e) => e.preventDefault()}
       >
+        {showIntro && <IntroLoader onComplete={() => setShowIntro(false)} />}
         <header className="bg-white/95 backdrop-blur-md border-b border-neutral-200 px-6 md:px-14 py-5 flex justify-between items-center sticky top-0 z-40">
           <div
             className="flex items-center gap-3.5 cursor-pointer group"
