@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { db } from "./firebase";
 import IntroLoader from "./IntroLoader";
+import StudioMusicPlayer from "./StudioMusicPlayer";
 import FloatingChatDock, {
   ChatMemberItem,
   DirectChatMessage,
@@ -2304,6 +2305,7 @@ export default function App() {
           </p>
           <p>Pekanbaru, Riau — Indonesia</p>
         </footer>
+        <StudioMusicPlayer currentView={currentView} />
       </div>
     );
   }
@@ -2372,6 +2374,7 @@ export default function App() {
             </button>
           </div>
         </div>
+        <StudioMusicPlayer currentView={currentView} />
       </div>
     );
   }
@@ -5015,6 +5018,7 @@ export default function App() {
         }
         onSendMessage={handleSendFloatingChat}
       />
+      <StudioMusicPlayer currentView={currentView} />
     </div>
   );
 }
