@@ -5,12 +5,20 @@ interface StudioMusicPlayerProps {
   currentView: "landing" | "login" | "portal";
 }
 
-// DAFTAR PLAYLIST LAGU STUDIO (Tambah atau kurangi sesuai file di folder public/music/)
 const PLAYLIST = [
-  { title: "01 — Morning Sketch", src: "/music/track-01.mp3" },
-  { title: "02 — Concrete & Wood", src: "/music/track-02.mp3" },
-  { title: "03 — Slow Bar Afternoon", src: "/music/track-03.mp3" },
-  { title: "04 — Quiet Studio", src: "/music/track-04.mp3" },
+  { title: "Track 01", src: "/music/track-01.mp3" },
+  { title: "Track 02", src: "/music/track-02.mp3" },
+  { title: "Track 04", src: "/music/track-04.mp3" },
+  { title: "Track 05", src: "/music/track-05.mp3" },
+  { title: "Track 06", src: "/music/track-06.mp3" },
+  { title: "Track 07", src: "/music/track-07.mp3" },
+  { title: "Track 08", src: "/music/track-08.mp3" },
+  { title: "Track 09", src: "/music/track-09.mp3" },
+  { title: "Track 10", src: "/music/track-10.mp3" },
+  { title: "Track 11", src: "/music/track-11.mp3" },
+  { title: "Track 12", src: "/music/track-12.mp3" },
+  { title: "Track 13", src: "/music/track-13.mp3" },
+  { title: "Track 14", src: "/music/track-14.mp3" },
 ];
 
 export default function StudioMusicPlayer({
@@ -23,12 +31,12 @@ export default function StudioMusicPlayer({
   );
   const userMutedRef = useRef(false);
 
-  const TARGET_VOLUME = 0.3; // Volume latar lembut 30%
+  const TARGET_VOLUME = 0.45; // Volume latar nyaman 45%
   const currentTrack = PLAYLIST[currentTrackIdx] || PLAYLIST[0];
 
   const fadeInAudio = (audio: HTMLAudioElement) => {
-    audio.volume = 0;
-    const step = 0.03;
+    audio.volume = 0.05;
+    const step = 0.05;
     const timer = setInterval(() => {
       if (audio.volume + step >= TARGET_VOLUME) {
         audio.volume = TARGET_VOLUME;
@@ -36,10 +44,9 @@ export default function StudioMusicPlayer({
       } else {
         audio.volume = Number((audio.volume + step).toFixed(2));
       }
-    }, 80);
+    }, 70);
   };
 
-  // Pilih lagu acak berikutnya (tidak mengulang lagu yang sedang diputar)
   const playNextRandomTrack = () => {
     if (PLAYLIST.length <= 1) {
       if (audioRef.current) {
@@ -55,7 +62,6 @@ export default function StudioMusicPlayer({
     setCurrentTrackIdx(nextIdx);
   };
 
-  // Putar otomatis saat lagu berganti (jika status sedang Play)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !isPlaying || userMutedRef.current) return;
@@ -66,7 +72,6 @@ export default function StudioMusicPlayer({
     });
   }, [currentTrackIdx]);
 
-  // Auto-start lembut pada interaksi pertama pengunjung
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -135,6 +140,7 @@ export default function StudioMusicPlayer({
         src={currentTrack.src}
         preload="auto"
         onEnded={playNextRandomTrack}
+        onError={playNextRandomTrack}
       />
 
       <div
