@@ -44,10 +44,11 @@ export default function StudioMusicPlayer({
     }
   };
 
+  // Fade-in halus selama ±2.5 detik dari volume 0 ke 45%
   const fadeInAudio = (audio: HTMLAudioElement) => {
     clearFadeTimer();
-    audio.volume = 0.05;
-    const step = 0.05;
+    audio.volume = 0;
+    const step = 0.015;
     fadeTimerRef.current = window.setInterval(() => {
       if (!audioRef.current) {
         clearFadeTimer();
@@ -57,7 +58,7 @@ export default function StudioMusicPlayer({
         audio.volume = TARGET_VOLUME;
         clearFadeTimer();
       } else {
-        audio.volume = Number((audio.volume + step).toFixed(2));
+        audio.volume = Number((audio.volume + step).toFixed(3));
       }
     }, 80);
   };
@@ -77,7 +78,6 @@ export default function StudioMusicPlayer({
     setCurrentTrackIdx(nextIdx);
   };
 
-  // Rem pengaman: jika file audio tidak ditemukan di server live, berhenti setelah mencoba semua daftar
   const handleAudioError = () => {
     clearFadeTimer();
     consecutiveErrorsRef.current += 1;
@@ -98,7 +98,7 @@ export default function StudioMusicPlayer({
     });
   }, [currentTrackIdx]);
 
-  // Tunda listener auto-start 2.5 detik agar animasi IntroLoader berjalan mulus tanpa berebut bandwidth
+  // Langsung aktif seketika pada interaksi pertama (klik/sentuhan di mana saja, termasuk saat intro)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -111,6 +111,7 @@ export default function StudioMusicPlayer({
       ) {
         return;
       }
+      audio.volume = 0;
       audio
         .play()
         .then(() => {
@@ -124,16 +125,19 @@ export default function StudioMusicPlayer({
 
     const removeListeners = () => {
       window.removeEventListener("pointerdown", tryAutoStart);
+      window.removeEventListener("touchstart", tryAutoStart);
+      window.removeEventListener("click", tryAutoStart);
       window.removeEventListener("keydown", tryAutoStart);
     };
 
-    const delayId = window.setTimeout(() => {
-      window.addEventListener("pointerdown", tryAutoStart);
-      window.addEventListener("keydown", tryAutoStart);
-    }, 2500);
+    // Coba langsung jika browser mengizinkan, sekaligus pasang pemicu instan
+    tryAutoStart();
+    window.addEventListener("pointerdown", tryAutoStart, { passive: true });
+    window.addEventListener("touchstart", tryAutoStart, { passive: true });
+    window.addEventListener("click", tryAutoStart, { passive: true });
+    window.addEventListener("keydown", tryAutoStart, { passive: true });
 
     return () => {
-      window.clearTimeout(delayId);
       removeListeners();
       clearFadeTimer();
     };
@@ -180,7 +184,7 @@ export default function StudioMusicPlayer({
       <audio
         ref={audioRef}
         src={currentTrack.src}
-        preload="none"
+        preload="metadata"
         onPlaying={() => {
           consecutiveErrorsRef.current = 0;
         }}
