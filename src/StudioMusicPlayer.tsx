@@ -25,26 +25,41 @@ export default function StudioMusicPlayer({
   currentView,
 }: StudioMusicPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const fadeTimerRef = useRef<number | null>(null);
+  const consecutiveErrorsRef = useRef<number>(0);
+  const userMutedRef = useRef<boolean>(false);
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTrackIdx, setCurrentTrackIdx] = useState<number>(() =>
     Math.floor(Math.random() * PLAYLIST.length)
   );
-  const userMutedRef = useRef(false);
 
-  const TARGET_VOLUME = 0.45; // Volume latar nyaman 45%
+  const TARGET_VOLUME = 0.45;
   const currentTrack = PLAYLIST[currentTrackIdx] || PLAYLIST[0];
 
+  const clearFadeTimer = () => {
+    if (fadeTimerRef.current !== null) {
+      window.clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+  };
+
   const fadeInAudio = (audio: HTMLAudioElement) => {
+    clearFadeTimer();
     audio.volume = 0.05;
     const step = 0.05;
-    const timer = setInterval(() => {
+    fadeTimerRef.current = window.setInterval(() => {
+      if (!audioRef.current) {
+        clearFadeTimer();
+        return;
+      }
       if (audio.volume + step >= TARGET_VOLUME) {
         audio.volume = TARGET_VOLUME;
-        clearInterval(timer);
+        clearFadeTimer();
       } else {
         audio.volume = Number((audio.volume + step).toFixed(2));
       }
-    }, 70);
+    }, 80);
   };
 
   const playNextRandomTrack = () => {
@@ -62,6 +77,17 @@ export default function StudioMusicPlayer({
     setCurrentTrackIdx(nextIdx);
   };
 
+  // Rem pengaman: jika file audio tidak ditemukan di server live, berhenti setelah mencoba semua daftar
+  const handleAudioError = () => {
+    clearFadeTimer();
+    consecutiveErrorsRef.current += 1;
+    if (consecutiveErrorsRef.current >= PLAYLIST.length) {
+      setIsPlaying(false);
+      return;
+    }
+    playNextRandomTrack();
+  };
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !isPlaying || userMutedRef.current) return;
@@ -72,15 +98,23 @@ export default function StudioMusicPlayer({
     });
   }, [currentTrackIdx]);
 
+  // Tunda listener auto-start 2.5 detik agar animasi IntroLoader berjalan mulus tanpa berebut bandwidth
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
     const tryAutoStart = () => {
-      if (userMutedRef.current || !audio.paused) return;
+      if (
+        userMutedRef.current ||
+        !audio.paused ||
+        consecutiveErrorsRef.current >= PLAYLIST.length
+      ) {
+        return;
+      }
       audio
         .play()
         .then(() => {
+          consecutiveErrorsRef.current = 0;
           setIsPlaying(true);
           fadeInAudio(audio);
           removeListeners();
@@ -93,11 +127,16 @@ export default function StudioMusicPlayer({
       window.removeEventListener("keydown", tryAutoStart);
     };
 
-    tryAutoStart();
-    window.addEventListener("pointerdown", tryAutoStart);
-    window.addEventListener("keydown", tryAutoStart);
+    const delayId = window.setTimeout(() => {
+      window.addEventListener("pointerdown", tryAutoStart);
+      window.addEventListener("keydown", tryAutoStart);
+    }, 2500);
 
-    return () => removeListeners();
+    return () => {
+      window.clearTimeout(delayId);
+      removeListeners();
+      clearFadeTimer();
+    };
   }, []);
 
   const handleToggleSound = (e: React.MouseEvent) => {
@@ -107,18 +146,20 @@ export default function StudioMusicPlayer({
 
     if (isPlaying) {
       userMutedRef.current = true;
+      clearFadeTimer();
       audio.pause();
       setIsPlaying(false);
     } else {
       userMutedRef.current = false;
+      consecutiveErrorsRef.current = 0;
       audio
         .play()
         .then(() => {
           setIsPlaying(true);
           fadeInAudio(audio);
         })
-        .catch((err) => {
-          console.error("Gagal memutar audio:", err);
+        .catch(() => {
+          setIsPlaying(false);
         });
     }
   };
@@ -126,6 +167,7 @@ export default function StudioMusicPlayer({
   const handleSkipNext = (e: React.MouseEvent) => {
     e.stopPropagation();
     userMutedRef.current = false;
+    consecutiveErrorsRef.current = 0;
     setIsPlaying(true);
     playNextRandomTrack();
   };
@@ -138,9 +180,12 @@ export default function StudioMusicPlayer({
       <audio
         ref={audioRef}
         src={currentTrack.src}
-        preload="auto"
+        preload="none"
+        onPlaying={() => {
+          consecutiveErrorsRef.current = 0;
+        }}
         onEnded={playNextRandomTrack}
-        onError={playNextRandomTrack}
+        onError={handleAudioError}
       />
 
       <div
