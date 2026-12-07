@@ -41,6 +41,10 @@ import {
 } from "lucide-react";
 import { db } from "./firebase";
 import IntroLoader from "./IntroLoader";
+import FloatingChatDock, {
+  ChatMemberItem,
+  DirectChatMessage,
+} from "./FloatingChatDock";
 import InternshipManager from "./InternshipManager";
 import StaffStudioManager from "./StaffStudioManager";
 import ProjectWhiteboard from "./ProjectWhiteboard";
@@ -752,8 +756,15 @@ export default function App() {
   }, [currentUser]);
 
   // ============================================================================
-  // HITUNG JUMLAH PESAN CHAT PRIBADI (PRINCIPAL <-> ANGGOTA)
+  // STATE & SINKRONISASI REAL-TIME FLOATING CHAT PRIBADI (ALA INSTAGRAM WEB)
   // ============================================================================
+  const [chatDockOpen, setChatDockOpen] = useState(false);
+  const [activeChatMember, setActiveChatMember] =
+    useState<ChatMemberItem | null>(null);
+  const [privateChatsMap, setPrivateChatsMap] = useState<{
+    [email: string]: DirectChatMessage[];
+  }>({});
+
   useEffect(() => {
     if (!currentUser) return;
     const q = isPrincipal
@@ -766,14 +777,54 @@ export default function App() {
       q,
       (snapshot) => {
         const counts: { [key: string]: number } = {};
+        const grouped: {
+          [key: string]: (DirectChatMessage & { _sortMs: number })[];
+        } = {};
+
         snapshot.forEach((d) => {
           const data = d.data() as any;
-          if (data.memberEmail) {
-            const em = String(data.memberEmail).toLowerCase();
-            counts[em] = (counts[em] || 0) + 1;
-          }
+          if (!data.memberEmail) return;
+          const em = String(data.memberEmail).toLowerCase();
+          counts[em] = (counts[em] || 0) + 1;
+
+          const rawSender = String(
+            data.senderEmail || data.senderId || ""
+          ).toLowerCase();
+          const senderIsPrincipal =
+            rawSender === "askstudio2sisi@gmail.com" ||
+            rawSender === "miswandi.lubis2@gmail.com" ||
+            data.senderRole === "Principal";
+
+          const normalizedSenderId =
+            isPrincipal && senderIsPrincipal ? currentEmailLower : rawSender;
+
+          const sortMs =
+            data.createdAtMs ||
+            (data.createdAt && data.createdAt.seconds
+              ? data.createdAt.seconds * 1000
+              : 0);
+
+          if (!grouped[em]) grouped[em] = [];
+          grouped[em].push({
+            id: d.id,
+            senderId: normalizedSenderId,
+            text: data.text || data.message || "",
+            timestampLabel:
+              data.dateStr && data.timeStr
+                ? `${data.dateStr} • ${data.timeStr}`
+                : data.timeStr || data.timestamp || "",
+            _sortMs: sortMs,
+          });
         });
+
+        const sortedMap: { [key: string]: DirectChatMessage[] } = {};
+        Object.keys(grouped).forEach((em) => {
+          grouped[em].sort((a, b) => a._sortMs - b._sortMs);
+          sortedMap[em] = grouped[em].map(({ _sortMs, ...rest }) => rest);
+        });
+
         setPrivateChatCounts(counts);
+        setPrivateChatsMap(sortedMap);
       },
       (error) => {
         console.error("Gagal memuat ringkasan chat pribadi:", error);
@@ -782,6 +833,74 @@ export default function App() {
     return () => unsub();
   }, [currentUser, isPrincipal, currentEmailLower]);
 
+  const openFloatingChatWithMember = (member: any) => {
+    const emailLower = (member.email || "").toLowerCase();
+    if (isPrincipal) {
+      setActiveChatMember({
+        id: emailLower,
+        name: member.name || emailLower,
+        role: member.role || "Tim Studio",
+        avatar: member.photoUrl || "",
+        unreadCount: privateChatCounts[emailLower] || 0,
+      });
+    } else {
+      const principalAvatar =
+        (userProfilesMap["miswandi.lubis2@gmail.com"] &&
+          userProfilesMap["miswandi.lubis2@gmail.com"].photoUrl) ||
+        (userProfilesMap["askstudio2sisi@gmail.com"] &&
+          userProfilesMap["askstudio2sisi@gmail.com"].photoUrl) ||
+        studioLogoUrl;
+      setActiveChatMember({
+        id: "principal",
+        name: "Ar. M. Iswandi, ST., IAI.",
+        role: "Principal Architect",
+        avatar: principalAvatar,
+        unreadCount: privateChatCounts[currentEmailLower] || 0,
+      });
+    }
+    setChatDockOpen(true);
+  };
+
+  const handleSendFloatingChat = async (receiverId: string, text: string) => {
+    if (!currentUser || !currentEmailLower) return;
+    const targetMemberEmail = isPrincipal
+      ? receiverId.toLowerCase()
+      : currentEmailLower;
+    if (!targetMemberEmail) return;
+
+    const matchedMember = combinedTeamList.find(
+      (m) => (m.email || "").toLowerCase() === targetMemberEmail
+    );
+    const now = new Date();
+
+    await addDoc(collection(db, "private_chats"), {
+      memberEmail: targetMemberEmail,
+      memberName: matchedMember ? matchedMember.name : targetMemberEmail,
+      senderEmail: currentEmailLower,
+      senderName: reportName || currentUser.email || "Tim Studio",
+      senderRole: isPrincipal ? "Principal" : "Anggota Studio",
+      text: text,
+      message: text,
+      dateStr: now.toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+      timeStr: now.toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      createdAtMs: now.getTime(),
+      createdAt: serverTimestamp(),
+    });
+  };
+
+  useEffect(() => {
+    if (selectedMemberDetail && selectedMemberDetail.initialTab === "chat") {
+      openFloatingChatWithMember(selectedMemberDetail.member);
+      setSelectedMemberDetail(null);
+    }
+  }, [selectedMemberDetail]);
   useEffect(() => {
     fetchPublicPortfolio();
   }, []);
@@ -2752,14 +2871,11 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() =>
-                        setSelectedMemberDetail({
-                          member: {
-                            name: reportName || currentUser?.email || "Anggota",
-                            email: currentEmailLower,
-                            role: "Tim Studio / Magang",
-                            photoUrl: currentUserPhoto,
-                          },
-                          initialTab: "chat",
+                        openFloatingChatWithMember({
+                          name: reportName || currentUser?.email || "Anggota",
+                          email: currentEmailLower,
+                          role: "Tim Studio / Magang",
+                          photoUrl: currentUserPhoto,
                         })
                       }
                       className="w-full bg-neutral-900 hover:bg-neutral-800 text-white py-2 text-[11px] uppercase tracking-wider font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer"
@@ -4836,6 +4952,69 @@ export default function App() {
           }}
         />
       )}
+      {/* FLOATING CHAT BUBBLE MELAYANG DI POJOK KANAN BAWAH (ALA INSTAGRAM) */}
+      <FloatingChatDock
+        currentUserId={currentEmailLower}
+        members={
+          isPrincipal
+            ? combinedTeamList
+                .filter((m) => {
+                  const em = (m.email || "").toLowerCase();
+                  return (
+                    em !== "" &&
+                    em !== "askstudio2sisi@gmail.com" &&
+                    em !== "miswandi.lubis2@gmail.com"
+                  );
+                })
+                .map((m) => {
+                  const em = (m.email || "").toLowerCase();
+                  const thread = privateChatsMap[em] || [];
+                  return {
+                    id: em,
+                    name: m.name,
+                    role: m.role,
+                    avatar: m.photoUrl,
+                    unreadCount: privateChatCounts[em] || 0,
+                    lastMessage:
+                      thread.length > 0 ? thread[thread.length - 1].text : "",
+                  };
+                })
+            : [
+                {
+                  id: "principal",
+                  name: "Ar. M. Iswandi, ST., IAI.",
+                  role: "Principal Architect",
+                  avatar:
+                    (userProfilesMap["miswandi.lubis2@gmail.com"] &&
+                      userProfilesMap["miswandi.lubis2@gmail.com"].photoUrl) ||
+                    (userProfilesMap["askstudio2sisi@gmail.com"] &&
+                      userProfilesMap["askstudio2sisi@gmail.com"].photoUrl) ||
+                    studioLogoUrl,
+                  unreadCount: privateChatCounts[currentEmailLower] || 0,
+                  lastMessage:
+                    (privateChatsMap[currentEmailLower] || []).length > 0
+                      ? (privateChatsMap[currentEmailLower] || [])[
+                          (privateChatsMap[currentEmailLower] || []).length - 1
+                        ].text
+                      : "Chat pribadi dengan Principal",
+                },
+              ]
+        }
+        isOpen={chatDockOpen}
+        onToggleOpen={setChatDockOpen}
+        activeMember={activeChatMember}
+        onSelectMember={setActiveChatMember}
+        messages={
+          activeChatMember
+            ? privateChatsMap[
+                isPrincipal
+                  ? activeChatMember.id.toLowerCase()
+                  : currentEmailLower
+              ] || []
+            : []
+        }
+        onSendMessage={handleSendFloatingChat}
+      />
     </div>
   );
 }
