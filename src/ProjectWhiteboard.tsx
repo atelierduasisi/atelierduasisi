@@ -735,15 +735,72 @@ async function fetchRepoFontsAutomatically(): Promise<CustomFontEntry[]> {
   const validExts = [".ttf", ".otf", ".woff", ".woff2"];
   const map = new Map<string, CustomFontEntry>();
 
-  // 1. Daftar font studio yang sudah ada di folder public/fonts/
-  const knownRepoFonts: CustomFontEntry[] = [
-    { name: "Consensus Regular", dataUrl: "/fonts/Consensus-Regular.otf" },
-    { name: "Consensus Bold", dataUrl: "/fonts/Consensus-Bold.otf" },
-    { name: "Ailerons", dataUrl: "/fonts/Ailerons.ttf" },
+  // Daftar lengkap file font di folder public/fonts/ (aktif baik di repo Private maupun Public)
+  const studioFontFiles = [
+    "Ailerons.ttf",
+    "CODE Bold.otf",
+    "CODE Light.otf",
+    "Consensus-Bold.otf",
+    "Consensus-Regular.otf",
+    "Javata-L33an.otf",
+    "Jost-Black.ttf",
+    "Jost-Bold.ttf",
+    "Jost-Italic.ttf",
+    "Jost-Light.ttf",
+    "Jost-Medium.ttf",
+    "Jost-Regular.ttf",
+    "Lato-Black.ttf",
+    "Lato-Bold.ttf",
+    "Lato-Italic.ttf",
+    "Lato-Light.ttf",
+    "Lato-Regular.ttf",
+    "LeagueSpartan-Black.ttf",
+    "LeagueSpartan-Bold.ttf",
+    "LeagueSpartan-Light.ttf",
+    "LeagueSpartan-Medium.ttf",
+    "LeagueSpartan-Regular.ttf",
+    "Mobsters.ttf",
+    "Montserrat-Black.ttf",
+    "Montserrat-Bold.ttf",
+    "Montserrat-Italic.ttf",
+    "Montserrat-Light.ttf",
+    "Montserrat-Medium.ttf",
+    "Montserrat-Regular.ttf",
+    "NGARDEN TRIAL___.otf",
+    "Poppins-Black.ttf",
+    "Poppins-Bold.ttf",
+    "Poppins-Italic.ttf",
+    "Poppins-Light.ttf",
+    "Poppins-Medium.ttf",
+    "Poppins-Regular.ttf",
+    "Quicksand-Bold.ttf",
+    "Quicksand-Light.ttf",
+    "Quicksand-Medium.ttf",
+    "Quicksand-Regular.ttf",
+    "Quicksand-SemiBold.ttf",
+    "TypoGraphica.otf",
+    "VarelaRound-Regular.ttf",
+    "aleo-bold-webfont.ttf",
+    "aleo-italic-webfont.ttf",
+    "aleo-light-webfont.ttf",
+    "aleo-regular-webfont.ttf",
   ];
-  knownRepoFonts.forEach((kf) => map.set(kf.name.toLowerCase(), kf));
 
-  // 2. Cek otomatis GitHub API jika ada font baru yang di-upload ke public/fonts/
+  studioFontFiles.forEach((fileName) => {
+    const cleanName = fileName
+      .replace(/\.[^/.]+$/, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleanName) {
+      map.set(cleanName.toLowerCase(), {
+        name: cleanName,
+        dataUrl: `/fonts/${encodeURIComponent(fileName)}`,
+      });
+    }
+  });
+
+  // Tetap cek GitHub API otomatis apabila repo diubah ke Public
   try {
     const res = await fetch(
       `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/public/fonts`
@@ -759,6 +816,7 @@ async function fetchRepoFontsAutomatically(): Promise<CustomFontEntry[]> {
           const cleanName = fileName
             .replace(/\.[^/.]+$/, "")
             .replace(/[-_]+/g, " ")
+            .replace(/\s+/g, " ")
             .trim();
           if (cleanName) {
             map.set(cleanName.toLowerCase(), {
@@ -770,7 +828,7 @@ async function fetchRepoFontsAutomatically(): Promise<CustomFontEntry[]> {
       }
     }
   } catch {
-    // Abaikan jika offline / rate-limit
+    // Abaikan jika repo Private / offline
   }
 
   return Array.from(map.values());
