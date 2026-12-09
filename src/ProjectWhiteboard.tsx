@@ -732,34 +732,48 @@ async function registerCustomFontFace(fontName: string, dataUrl: string) {
 
 // Auto-deteksi semua file font baru yang di-upload ke folder public/fonts/ di GitHub
 async function fetchRepoFontsAutomatically(): Promise<CustomFontEntry[]> {
+  const validExts = [".ttf", ".otf", ".woff", ".woff2"];
+  const map = new Map<string, CustomFontEntry>();
+
+  // 1. Daftar font studio yang sudah ada di folder public/fonts/
+  const knownRepoFonts: CustomFontEntry[] = [
+    { name: "Consensus Regular", dataUrl: "/fonts/Consensus-Regular.otf" },
+    { name: "Consensus Bold", dataUrl: "/fonts/Consensus-Bold.otf" },
+    { name: "Ailerons", dataUrl: "/fonts/Ailerons.ttf" },
+  ];
+  knownRepoFonts.forEach((kf) => map.set(kf.name.toLowerCase(), kf));
+
+  // 2. Cek otomatis GitHub API jika ada font baru yang di-upload ke public/fonts/
   try {
     const res = await fetch(
       `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/public/fonts`
     );
-    if (!res.ok) return [];
-    const files = await res.json();
-    if (!Array.isArray(files)) return [];
-
-    const validExts = [".ttf", ".otf", ".woff", ".woff2"];
-    const result: CustomFontEntry[] = [];
-
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      const fileName = String(f.name || "");
-      const lower = fileName.toLowerCase();
-      if (!validExts.some((ext) => lower.endsWith(ext))) continue;
-
-      const cleanName = fileName
-        .replace(/\.[^/.]+$/, "")
-        .replace(/[-_]+/g, " ")
-        .trim();
-      const publicPath = `/fonts/${encodeURIComponent(fileName)}`;
-      result.push({ name: cleanName, dataUrl: publicPath });
+    if (res.ok) {
+      const files = await res.json();
+      if (Array.isArray(files)) {
+        files.forEach((f: any) => {
+          const fileName = String(f.name || "");
+          if (!validExts.some((ext) => fileName.toLowerCase().endsWith(ext))) {
+            return;
+          }
+          const cleanName = fileName
+            .replace(/\.[^/.]+$/, "")
+            .replace(/[-_]+/g, " ")
+            .trim();
+          if (cleanName) {
+            map.set(cleanName.toLowerCase(), {
+              name: cleanName,
+              dataUrl: `/fonts/${encodeURIComponent(fileName)}`,
+            });
+          }
+        });
+      }
     }
-    return result;
   } catch {
-    return [];
+    // Abaikan jika offline / rate-limit
   }
+
+  return Array.from(map.values());
 }
 
 // IndexedDB untuk menyimpan file font besar hingga 10 MB di browser
@@ -5745,7 +5759,11 @@ export default function ProjectWhiteboard({
                             icon: AlignCenter,
                             title: "Rata Tengah",
                           },
-                          { id: "right", icon: AlignRight, title: "Rata Kanan" },
+                          {
+                            id: "right",
+                            icon: AlignRight,
+                            title: "Rata Kanan",
+                          },
                           {
                             id: "justify",
                             icon: AlignJustify,
