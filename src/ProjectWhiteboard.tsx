@@ -194,17 +194,32 @@ const ALIGN_THRESHOLD = 8;
 const DEFAULT_COVER_BG = "#d8d3bc";
 const PAGE_HEADER_PX = 38;
 
+const GITHUB_OWNER = "atelierduasisi";
+const GITHUB_REPO = "atelierduasisi";
+
 const STUDIO_LOGO_URL =
   "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
 
 const BUILTIN_FONTS = [
   { label: "Sans Clean (Arial / Inter)", value: "Inter, Arial, sans-serif" },
   { label: "Modern Geometric (Montserrat)", value: "'Montserrat', sans-serif" },
-  { label: "Architectural Mono (Space Mono)", value: "'Space Mono', monospace" },
-  { label: "Editorial Serif (Playfair)", value: "'Playfair Display', Georgia, serif" },
+  {
+    label: "Architectural Mono (Space Mono)",
+    value: "'Space Mono', monospace",
+  },
+  {
+    label: "Editorial Serif (Playfair)",
+    value: "'Playfair Display', Georgia, serif",
+  },
   { label: "Technical (Roboto)", value: "'Roboto', Helvetica, sans-serif" },
-  { label: "Classic Serif (Georgia)", value: "Georgia, 'Times New Roman', serif" },
-  { label: "Blueprint Typewriter (Courier)", value: "'Courier New', monospace" },
+  {
+    label: "Classic Serif (Georgia)",
+    value: "Georgia, 'Times New Roman', serif",
+  },
+  {
+    label: "Blueprint Typewriter (Courier)",
+    value: "'Courier New', monospace",
+  },
 ];
 
 const PHASE_ORDER = [
@@ -280,12 +295,54 @@ const PAPER_SIZES: {
     footerPx: number;
   };
 } = {
-  a4: { label: "A4", shortMm: 210, longMm: 297, shortPx: 794, longPx: 1123, footerPx: 48 },
-  a3: { label: "A3", shortMm: 297, longMm: 420, shortPx: 1123, longPx: 1587, footerPx: 56 },
-  a2: { label: "A2", shortMm: 420, longMm: 594, shortPx: 1587, longPx: 2245, footerPx: 72 },
-  a1: { label: "A1", shortMm: 594, longMm: 841, shortPx: 2245, longPx: 3179, footerPx: 96 },
-  f4: { label: "F4", shortMm: 216, longMm: 330, shortPx: 816, longPx: 1247, footerPx: 48 },
-  slide: { label: "16:9 Slide", shortMm: 190.5, longMm: 338.7, shortPx: 720, longPx: 1280, footerPx: 48 },
+  a4: {
+    label: "A4",
+    shortMm: 210,
+    longMm: 297,
+    shortPx: 794,
+    longPx: 1123,
+    footerPx: 48,
+  },
+  a3: {
+    label: "A3",
+    shortMm: 297,
+    longMm: 420,
+    shortPx: 1123,
+    longPx: 1587,
+    footerPx: 56,
+  },
+  a2: {
+    label: "A2",
+    shortMm: 420,
+    longMm: 594,
+    shortPx: 1587,
+    longPx: 2245,
+    footerPx: 72,
+  },
+  a1: {
+    label: "A1",
+    shortMm: 594,
+    longMm: 841,
+    shortPx: 2245,
+    longPx: 3179,
+    footerPx: 96,
+  },
+  f4: {
+    label: "F4",
+    shortMm: 216,
+    longMm: 330,
+    shortPx: 816,
+    longPx: 1247,
+    footerPx: 48,
+  },
+  slide: {
+    label: "16:9 Slide",
+    shortMm: 190.5,
+    longMm: 338.7,
+    shortPx: 720,
+    longPx: 1280,
+    footerPx: 48,
+  },
 };
 
 const STICKY_COLORS = [
@@ -318,22 +375,39 @@ function formatTodayDDMMYYYY(): string {
   const d = new Date();
   const day = d.getDate();
   const month = d.getMonth() + 1;
-  return `${day < 10 ? "0" + day : day}-${month < 10 ? "0" + month : month}-${d.getFullYear()}`;
+  return `${day < 10 ? "0" + day : day}-${
+    month < 10 ? "0" + month : month
+  }-${d.getFullYear()}`;
 }
 
 function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
   const clean = (raw || "").trim();
   if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean.toLowerCase();
   if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
-    return ("#" + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]).toLowerCase();
+    return (
+      "#" +
+      clean[1] +
+      clean[1] +
+      clean[2] +
+      clean[2] +
+      clean[3] +
+      clean[3]
+    ).toLowerCase();
   }
-  const rgbMatch = clean.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
+  const rgbMatch = clean.match(
+    /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i
+  );
   if (rgbMatch) {
     const toHex = (n: number) => {
       const h = Math.max(0, Math.min(255, n)).toString(16);
       return h.length < 2 ? "0" + h : h;
     };
-    return ("#" + toHex(Number(rgbMatch[1])) + toHex(Number(rgbMatch[2])) + toHex(Number(rgbMatch[3]))).toLowerCase();
+    return (
+      "#" +
+      toHex(Number(rgbMatch[1])) +
+      toHex(Number(rgbMatch[2])) +
+      toHex(Number(rgbMatch[3]))
+    ).toLowerCase();
   }
   return fallback;
 }
@@ -346,7 +420,10 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function getHatchCss(pattern: HatchPatternId = "diagonal", color = "#dc2626"): {
+function getHatchCss(
+  pattern: HatchPatternId = "diagonal",
+  color = "#dc2626"
+): {
   backgroundImage?: string;
   backgroundColor?: string;
   backgroundSize?: string;
@@ -357,7 +434,10 @@ function getHatchCss(pattern: HatchPatternId = "diagonal", color = "#dc2626"): {
   if (pattern === "dots") {
     return {
       backgroundColor: tint,
-      backgroundImage: `radial-gradient(${hexToRgba(color, 0.65)} 1.5px, transparent 1.5px)`,
+      backgroundImage: `radial-gradient(${hexToRgba(
+        color,
+        0.65
+      )} 1.5px, transparent 1.5px)`,
       backgroundSize: "10px 10px",
     };
   }
@@ -432,7 +512,9 @@ function renderPolygonSvgForPdf(item: BoardItem, patId: string): string {
   const col = escapeHtml(item.color || "#dc2626");
   const sw = item.strokeWidth || 2.5;
   const pattern = item.hatchPattern || "diagonal";
-  const pointsAttr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const pointsAttr = pts
+    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(" ");
   const center = getPolygonCentroid(pts);
 
   let defsHtml = "";
@@ -476,9 +558,24 @@ function isLightHexColor(hex: string): boolean {
 function convertDriveLink(rawUrl: string): string {
   const url = rawUrl.trim();
   const matchD = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (matchD && matchD[1]) return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
+  if (matchD && matchD[1])
+    return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
   const matchId = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (matchId && matchId[1]) return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
+  if (matchId && matchId[1])
+    return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
+  return url;
+}
+
+function convertDriveFontLink(rawUrl: string): string {
+  const url = rawUrl.trim();
+  const matchD = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (matchD && matchD[1]) {
+    return `https://drive.google.com/uc?export=download&id=${matchD[1]}`;
+  }
+  const matchId = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (matchId && matchId[1]) {
+    return `https://drive.google.com/uc?export=download&id=${matchId[1]}`;
+  }
   return url;
 }
 
@@ -511,7 +608,12 @@ function computeFittedCropBox(boxW: number, boxH: number, aspect: number) {
 function processImageWithQuality(
   blob: Blob,
   qualityMode: ImageQualityMode
-): Promise<{ dataUrl: string; width: number; height: number; tooLarge?: boolean }> {
+): Promise<{
+  dataUrl: string;
+  width: number;
+  height: number;
+  tooLarge?: boolean;
+}> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Gagal membaca file gambar"));
@@ -535,7 +637,8 @@ function processImageWithQuality(
         const maxSide = isHd ? 2400 : 1280;
         const maxChars = isHd ? 800000 : 480000;
         const startQuality = isHd ? 0.93 : 0.82;
-        const mimeType = isHd && blob.type === "image/png" ? "image/png" : "image/jpeg";
+        const mimeType =
+          isHd && blob.type === "image/png" ? "image/png" : "image/jpeg";
 
         let targetW = natW;
         let targetH = natH;
@@ -595,13 +698,14 @@ function processImageWithQuality(
   });
 }
 
-// Loader dinamis PDF.js resolusi tinggi tanpa perlu instalasi npm manual
+// Loader dinamis PDF.js resolusi tinggi
 async function loadPdfJsLib(): Promise<any> {
   const w = window as any;
   if (w.pdfjsLib) return w.pdfjsLib;
   await new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    script.src =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
     script.onload = () => resolve();
     script.onerror = () => reject(new Error("Gagal memuat mesin PDF"));
     document.head.appendChild(script);
@@ -624,6 +728,90 @@ async function registerCustomFontFace(fontName: string, dataUrl: string) {
   } catch (err) {
     console.error("Gagal memuat custom font:", err);
   }
+}
+
+// Auto-deteksi semua file font baru yang di-upload ke folder public/fonts/ di GitHub
+async function fetchRepoFontsAutomatically(): Promise<CustomFontEntry[]> {
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/public/fonts`
+    );
+    if (!res.ok) return [];
+    const files = await res.json();
+    if (!Array.isArray(files)) return [];
+
+    const validExts = [".ttf", ".otf", ".woff", ".woff2"];
+    const result: CustomFontEntry[] = [];
+
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const fileName = String(f.name || "");
+      const lower = fileName.toLowerCase();
+      if (!validExts.some((ext) => lower.endsWith(ext))) continue;
+
+      const cleanName = fileName
+        .replace(/\.[^/.]+$/, "")
+        .replace(/[-_]+/g, " ")
+        .trim();
+      const publicPath = `/fonts/${encodeURIComponent(fileName)}`;
+      result.push({ name: cleanName, dataUrl: publicPath });
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+// IndexedDB untuk menyimpan file font besar hingga 10 MB di browser
+const FONT_DB_NAME = "atelier_duasisi_fonts_db";
+const FONT_STORE_NAME = "fonts";
+
+function saveFontToIndexedDB(entry: CustomFontEntry): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(FONT_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(FONT_STORE_NAME)) {
+          db.createObjectStore(FONT_STORE_NAME, { keyPath: "name" });
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(FONT_STORE_NAME, "readwrite");
+        tx.objectStore(FONT_STORE_NAME).put(entry);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      };
+      req.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function loadFontsFromIndexedDB(): Promise<CustomFontEntry[]> {
+  return new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(FONT_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(FONT_STORE_NAME)) {
+          db.createObjectStore(FONT_STORE_NAME, { keyPath: "name" });
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(FONT_STORE_NAME, "readonly");
+        const getAll = tx.objectStore(FONT_STORE_NAME).getAll();
+        getAll.onsuccess = () => resolve(getAll.result || []);
+        getAll.onerror = () => resolve([]);
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
 }
 
 function computeSmartAlignment(
@@ -651,8 +839,16 @@ function computeSmartAlignment(
     const oh = o.height || 180;
     const xCand = [
       { diff: Math.abs(x - o.x), nextX: o.x, gPos: o.x },
-      { diff: Math.abs(x + w / 2 - (o.x + ow / 2)), nextX: o.x + ow / 2 - w / 2, gPos: o.x + ow / 2 },
-      { diff: Math.abs(x + w - (o.x + ow)), nextX: o.x + ow - w, gPos: o.x + ow },
+      {
+        diff: Math.abs(x + w / 2 - (o.x + ow / 2)),
+        nextX: o.x + ow / 2 - w / 2,
+        gPos: o.x + ow / 2,
+      },
+      {
+        diff: Math.abs(x + w - (o.x + ow)),
+        nextX: o.x + ow - w,
+        gPos: o.x + ow,
+      },
       { diff: Math.abs(x - (o.x + ow)), nextX: o.x + ow, gPos: o.x + ow },
       { diff: Math.abs(x + w - o.x), nextX: o.x - w, gPos: o.x },
     ];
@@ -665,8 +861,16 @@ function computeSmartAlignment(
     }
     const yCand = [
       { diff: Math.abs(y - o.y), nextY: o.y, gPos: o.y },
-      { diff: Math.abs(y + h / 2 - (o.y + oh / 2)), nextY: o.y + oh / 2 - h / 2, gPos: o.y + oh / 2 },
-      { diff: Math.abs(y + h - (o.y + oh)), nextY: o.y + oh - h, gPos: o.y + oh },
+      {
+        diff: Math.abs(y + h / 2 - (o.y + oh / 2)),
+        nextY: o.y + oh / 2 - h / 2,
+        gPos: o.y + oh / 2,
+      },
+      {
+        diff: Math.abs(y + h - (o.y + oh)),
+        nextY: o.y + oh - h,
+        gPos: o.y + oh,
+      },
       { diff: Math.abs(y - (o.y + oh)), nextY: o.y + oh, gPos: o.y + oh },
       { diff: Math.abs(y + h - o.y), nextY: o.y - h, gPos: o.y },
     ];
@@ -941,7 +1145,17 @@ export default function ProjectWhiteboard({
     setRedoStack([]);
   };
 
-  // Sinkron daftar papan ruangan & custom fonts studio
+  const mergeFontEntries = (
+    prev: CustomFontEntry[],
+    incoming: CustomFontEntry[]
+  ): CustomFontEntry[] => {
+    const map = new Map<string, CustomFontEntry>();
+    prev.forEach((p) => map.set(p.name.toLowerCase(), p));
+    incoming.forEach((inc) => map.set(inc.name.toLowerCase(), inc));
+    return Array.from(map.values());
+  };
+
+  // Sinkron daftar papan ruangan per proyek
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, "project_whiteboard_settings", project.id),
@@ -958,9 +1172,49 @@ export default function ProjectWhiteboard({
     return () => unsub();
   }, [project.id]);
 
-  // Sinkron default cover & custom font studio global
+  // Sinkron default cover + auto-load semua font dari public/fonts (GitHub), IndexedDB, & Firestore
   useEffect(() => {
-    const unsub = onSnapshot(
+    let active = true;
+
+    // 1. Auto-scan folder public/fonts di GitHub (Consensus-Regular, Consensus-Bold, & font baru lainnya)
+    void fetchRepoFontsAutomatically().then((repoFonts) => {
+      if (!active || repoFonts.length === 0) return;
+      repoFonts.forEach((rf) => {
+        void registerCustomFontFace(rf.name, rf.dataUrl);
+      });
+      setCustomFonts((prev) => mergeFontEntries(prev, repoFonts));
+    });
+
+    // 2. Muat font lokal ukuran besar (hingga 10 MB) dari IndexedDB browser
+    void loadFontsFromIndexedDB().then((localFonts) => {
+      if (!active || localFonts.length === 0) return;
+      localFonts.forEach((f) => {
+        if (f.name && f.dataUrl) void registerCustomFontFace(f.name, f.dataUrl);
+      });
+      setCustomFonts((prev) => mergeFontEntries(prev, localFonts));
+    });
+
+    // 3. Muat koleksi studio_fonts (font cloud / link GDrive tersinkron antar tim)
+    const unsubCloudFonts = onSnapshot(
+      collection(db, "studio_fonts"),
+      (snap) => {
+        const cloudFonts: CustomFontEntry[] = [];
+        snap.forEach((d) => {
+          const data = d.data() as any;
+          if (data.name && data.dataUrl) {
+            cloudFonts.push({ name: data.name, dataUrl: data.dataUrl });
+            void registerCustomFontFace(data.name, data.dataUrl);
+          }
+        });
+        if (cloudFonts.length > 0) {
+          setCustomFonts((prev) => mergeFontEntries(prev, cloudFonts));
+        }
+      },
+      (err) => console.error("Gagal memuat studio_fonts:", err)
+    );
+
+    // 4. Muat default cover & legacy customFonts dari whiteboard_defaults
+    const unsubDefaults = onSnapshot(
       doc(db, "studio_settings", "whiteboard_defaults"),
       (snap) => {
         if (snap.exists()) {
@@ -977,19 +1231,24 @@ export default function ProjectWhiteboard({
           ) {
             setStudioDefaultTextMode(data.defaultCoverTextMode);
           }
-          if (Array.isArray(data.customFonts)) {
-            setCustomFonts(data.customFonts);
+          if (Array.isArray(data.customFonts) && data.customFonts.length > 0) {
             data.customFonts.forEach((f: CustomFontEntry) => {
               if (f.name && f.dataUrl) {
                 void registerCustomFontFace(f.name, f.dataUrl);
               }
             });
+            setCustomFonts((prev) => mergeFontEntries(prev, data.customFonts));
           }
         }
       },
       (err) => console.error("Gagal memuat default cover/font:", err)
     );
-    return () => unsub();
+
+    return () => {
+      active = false;
+      unsubCloudFonts();
+      unsubDefaults();
+    };
   }, []);
 
   // Sinkron pengaturan lembar per board
@@ -1764,7 +2023,7 @@ export default function ProjectWhiteboard({
   };
 
   // =========================================================================
-  // IMPORT PDF KUALITAS TINGGI (SCALE 2.5x SETARA ~240-300 DPI)
+  // IMPORT PDF KUALITAS TINGGI (SCALE 2.5x - 3.0x SETARA ~240-300 DPI)
   // =========================================================================
   const handlePdfUpload = async (file: File, dropWorldPos?: Point) => {
     if (!file || file.type !== "application/pdf") return;
@@ -1781,13 +2040,16 @@ export default function ProjectWhiteboard({
       for (let pageNum = 1; pageNum <= maxPagesToImport; pageNum++) {
         const page = await pdfDoc.getPage(pageNum);
         const unscaledViewport = page.getViewport({ scale: 1 });
-        // Scale 2.5 - 3.0 menjaga ketajaman garis CAD/DED tanpa melebihi batas dokumen Firestore
         const targetMaxPx = 2200;
         const autoScale = Math.min(
           3.0,
           Math.max(
             2.0,
-            targetMaxPx / Math.max(1, Math.max(unscaledViewport.width, unscaledViewport.height))
+            targetMaxPx /
+              Math.max(
+                1,
+                Math.max(unscaledViewport.width, unscaledViewport.height)
+              )
           )
         );
         const viewport = page.getViewport({ scale: autoScale });
@@ -1803,7 +2065,6 @@ export default function ProjectWhiteboard({
 
         await page.render({ canvasContext: ctx, viewport }).promise;
 
-        // Kompres cerdas di bawah 780 KB per halaman agar aman tersimpan real-time di Firestore
         let q = 0.92;
         let dataUrl = canvas.toDataURL("image/jpeg", q);
         while (dataUrl.length > 780000 && q > 0.5) {
@@ -1845,51 +2106,57 @@ export default function ProjectWhiteboard({
   };
 
   // =========================================================================
-  // UPLOAD FILE FONT SENDIRI (.TTF, .OTF, .WOFF, .WOFF2)
+  // UPLOAD FILE FONT SENDIRI HINGGA 10 MB (.TTF, .OTF, .WOFF, .WOFF2)
   // =========================================================================
   const handleUploadCustomFont = async (file: File) => {
     if (!file) return;
-    if (file.size > 450000) {
-      alert(
-        "Ukuran file font maksimal 450 KB agar tersinkron cepat ke semua perangkat tim."
-      );
+    const MAX_FONT_BYTES = 10 * 1024 * 1024;
+    if (file.size > MAX_FONT_BYTES) {
+      alert("Ukuran file font maksimal 10 MB.");
       return;
     }
     const cleanName = file.name
       .replace(/\.[^/.]+$/, "")
-      .replace(/[^a-zA-Z0-9 _-]/g, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/[^a-zA-Z0-9 ]/g, "")
       .trim();
     if (!cleanName) return;
 
+    showToast(`Memuat font "${cleanName}"...`);
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = String(reader.result || "");
+      const entry: CustomFontEntry = { name: cleanName, dataUrl };
+
       await registerCustomFontFace(cleanName, dataUrl);
+      await saveFontToIndexedDB(entry);
 
-      const nextFonts = [
-        ...customFonts.filter(
-          (f) => f.name.toLowerCase() !== cleanName.toLowerCase()
-        ),
-        { name: cleanName, dataUrl },
-      ];
-      setCustomFonts(nextFonts);
-
-      try {
-        await setDoc(
-          doc(db, "studio_settings", "whiteboard_defaults"),
-          { customFonts: nextFonts, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
-      } catch (err) {
-        console.error("Gagal menyimpan custom font:", err);
+      if (dataUrl.length <= 720000) {
+        try {
+          await setDoc(doc(db, "studio_fonts", cleanName.toLowerCase()), {
+            name: cleanName,
+            dataUrl,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          console.error("Info sinkron font cloud:", err);
+        }
       }
+
+      setCustomFonts((prev) => mergeFontEntries(prev, [entry]));
 
       if (selectedItem && selectedItem.type === "text") {
         await handleUpdateItemField(selectedItem.id, {
           fontFamily: `'${cleanName}', sans-serif`,
         });
       }
-      showToast(`Font "${cleanName}" berhasil di-upload dan siap dipakai!`);
+      showToast(
+        dataUrl.length <= 720000
+          ? `Font "${cleanName}" terpasang & tersinkron ke seluruh tim!`
+          : `Font "${cleanName}" (${(file.size / (1024 * 1024)).toFixed(
+              1
+            )} MB) berhasil dipasang!`
+      );
     };
     reader.readAsDataURL(file);
   };
@@ -2233,7 +2500,7 @@ export default function ProjectWhiteboard({
     showToast("Semua foto & halaman PDF sudah rapi sejajar!");
   };
 
-  // Export PDF (termasuk style Rich Text & Custom Font)
+  // Export PDF (termasuk style Rich Text & Custom Font dari /fonts/, IndexedDB, & GDrive)
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
     const cardsList = items
@@ -2261,12 +2528,14 @@ export default function ProjectWhiteboard({
     });
 
     const customFontCss = customFonts
-      .map(
-        (f) =>
-          `@font-face{font-family:'${escapeHtml(f.name)}';src:url('${
-            f.dataUrl
-          }');}`
-      )
+      .map((f) => {
+        const resolvedUrl = f.dataUrl.startsWith("/")
+          ? `${window.location.origin}${f.dataUrl}`
+          : f.dataUrl;
+        return `@font-face{font-family:'${escapeHtml(
+          f.name
+        )}';src:url('${resolvedUrl}');}`;
+      })
       .join("");
 
     const boardLabelFooter = getBoardDisplayLabel(activeBoardId, customBoards);
@@ -2451,7 +2720,9 @@ export default function ProjectWhiteboard({
           const tAlign = c.textAlign || "left";
           return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
             relY
-          )};width:${pctW(tw)};opacity:${op};transform:rotate(${rot}deg);padding:4px 8px;font-family:${fFam};font-size:${
+          )};width:${pctW(
+            tw
+          )};opacity:${op};transform:rotate(${rot}deg);padding:4px 8px;font-family:${fFam};font-size:${
             c.fontSize || 20
           }px;font-weight:${fWeight};font-style:${fStyle};text-decoration:${tDec};text-align:${tAlign};line-height:1.35;color:${escapeHtml(
             c.color || "#171717"
@@ -3250,7 +3521,7 @@ export default function ProjectWhiteboard({
       onDragLeave={handleExternalDragLeave}
       onDrop={handleExternalDrop}
     >
-      {/* Hidden File Inputs: Gambar, PDF Resolusi Tinggi, dan Custom Font */}
+      {/* Hidden File Inputs: Gambar, PDF Resolusi Tinggi, dan Custom Font (hingga 10 MB) */}
       <input
         ref={fileInputRef}
         type="file"
@@ -4889,7 +5160,10 @@ export default function ProjectWhiteboard({
                   >
                     <textarea
                       value={item.content || ""}
-                      rows={Math.max(1, (item.content || "").split("\n").length)}
+                      rows={Math.max(
+                        1,
+                        (item.content || "").split("\n").length
+                      )}
                       onPointerDown={(e) => {
                         if (!isSelected) {
                           handleSelectItem(item, e.shiftKey);
@@ -4902,7 +5176,8 @@ export default function ProjectWhiteboard({
                         })
                       }
                       style={{
-                        fontFamily: item.fontFamily || "Inter, Arial, sans-serif",
+                        fontFamily:
+                          item.fontFamily || "Inter, Arial, sans-serif",
                         fontSize: `${item.fontSize || 20}px`,
                         fontWeight: item.fontWeight || "bold",
                         fontStyle: item.fontStyle || "normal",
@@ -5124,7 +5399,8 @@ export default function ProjectWhiteboard({
                     type="button"
                     onClick={() =>
                       void handleAddText({
-                        label: "Keterangan konsep desain & spesifikasi material...",
+                        label:
+                          "Keterangan konsep desain & spesifikasi material...",
                         fontSize: 14,
                         fontWeight: "normal",
                         width: 336,
@@ -5243,7 +5519,7 @@ export default function ProjectWhiteboard({
                       Tipografi & Gaya Teks
                     </span>
 
-                    {/* Pilihan Font Bawaan & Custom Font */}
+                    {/* Pilihan Font Bawaan & Custom Font (Auto dari public/fonts + IndexedDB + GDrive) */}
                     <div className="space-y-1.5">
                       <label className="block text-[10px] text-neutral-500">
                         Jenis Huruf (Font)
@@ -5260,7 +5536,7 @@ export default function ProjectWhiteboard({
                         className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white text-xs text-neutral-900 cursor-pointer"
                       >
                         {customFonts.length > 0 && (
-                          <optgroup label="Font Studio (Upload)">
+                          <optgroup label="Font Studio (public/fonts & Upload)">
                             {customFonts.map((cf) => (
                               <option
                                 key={cf.name}
@@ -5285,7 +5561,51 @@ export default function ProjectWhiteboard({
                         onClick={() => fontInputRef.current?.click()}
                         className="w-full py-1.5 px-2.5 border border-dashed border-neutral-400 bg-neutral-50 hover:bg-neutral-100 text-neutral-800 text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Upload size={11} /> Upload File Font (.ttf / .otf / .woff)
+                        <Upload size={11} /> Upload Font Lokal (Maks 10 MB)
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const rawUrl = window.prompt(
+                            "Tempel link file Google Drive (akses 'Anyone with the link') atau URL file font (.ttf / .otf / .woff2):"
+                          );
+                          if (!rawUrl || !rawUrl.trim()) return;
+                          const finalUrl = convertDriveFontLink(rawUrl);
+
+                          const nameInput = window.prompt(
+                            "Beri nama font ini (misal: Helvetica Neue):"
+                          );
+                          if (!nameInput || !nameInput.trim()) return;
+                          const cleanName = nameInput.trim();
+
+                          const entry: CustomFontEntry = {
+                            name: cleanName,
+                            dataUrl: finalUrl,
+                          };
+                          await registerCustomFontFace(cleanName, finalUrl);
+                          await saveFontToIndexedDB(entry);
+                          await setDoc(
+                            doc(db, "studio_fonts", cleanName.toLowerCase()),
+                            {
+                              name: cleanName,
+                              dataUrl: finalUrl,
+                              updatedAt: serverTimestamp(),
+                            }
+                          );
+                          setCustomFonts((prev) =>
+                            mergeFontEntries(prev, [entry])
+                          );
+                          if (selectedItem && selectedItem.type === "text") {
+                            await handleUpdateItemField(selectedItem.id, {
+                              fontFamily: `'${cleanName}', sans-serif`,
+                            });
+                          }
+                          showToast(`Font "${cleanName}" tersinkron ke tim!`);
+                        }}
+                        className="w-full py-1 px-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-600 text-[10px] uppercase tracking-wider cursor-pointer"
+                      >
+                        + Tambah Font lewat Link GDrive / URL
                       </button>
                     </div>
 
