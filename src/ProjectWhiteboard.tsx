@@ -24,6 +24,7 @@ import {
   Crop,
   RotateCcw,
   FileText,
+  FileUp,
   Edit2,
   Layers,
   Lock,
@@ -46,6 +47,14 @@ import {
   Group,
   Ungroup,
   Slash,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
 } from "lucide-react";
 import { db } from "./firebase";
 import {
@@ -101,6 +110,7 @@ type CoverTextMode = "auto" | "dark" | "light";
 type BoardTabId = string;
 type ImageQualityMode = "standard" | "hd" | "original";
 type HatchPatternId = "diagonal" | "cross" | "dots" | "solid";
+type TextAlignMode = "left" | "center" | "right" | "justify";
 
 interface Point {
   x: number;
@@ -118,6 +128,11 @@ interface ImageCrop {
 interface AlignGuideLine {
   axis: "x" | "y";
   pos: number;
+}
+
+interface CustomFontEntry {
+  name: string;
+  dataUrl: string;
 }
 
 interface BoardItem {
@@ -146,6 +161,12 @@ interface BoardItem {
   opacity?: number;
   zIndex?: number;
   fontSize?: number;
+  fontFamily?: string;
+  fontWeight?: "normal" | "bold";
+  fontStyle?: "normal" | "italic";
+  textUnderline?: boolean;
+  textStrike?: boolean;
+  textAlign?: TextAlignMode;
   content?: string;
   text2?: string;
   text3?: string;
@@ -175,6 +196,16 @@ const PAGE_HEADER_PX = 38;
 
 const STUDIO_LOGO_URL =
   "https://lh3.googleusercontent.com/d/1vvDEhKNalvn0WCR1JI_FBV3C2FjdnQvF";
+
+const BUILTIN_FONTS = [
+  { label: "Sans Clean (Arial / Inter)", value: "Inter, Arial, sans-serif" },
+  { label: "Modern Geometric (Montserrat)", value: "'Montserrat', sans-serif" },
+  { label: "Architectural Mono (Space Mono)", value: "'Space Mono', monospace" },
+  { label: "Editorial Serif (Playfair)", value: "'Playfair Display', Georgia, serif" },
+  { label: "Technical (Roboto)", value: "'Roboto', Helvetica, sans-serif" },
+  { label: "Classic Serif (Georgia)", value: "Georgia, 'Times New Roman', serif" },
+  { label: "Blueprint Typewriter (Courier)", value: "'Courier New', monospace" },
+];
 
 const PHASE_ORDER = [
   "pra_desain",
@@ -249,54 +280,12 @@ const PAPER_SIZES: {
     footerPx: number;
   };
 } = {
-  a4: {
-    label: "A4",
-    shortMm: 210,
-    longMm: 297,
-    shortPx: 794,
-    longPx: 1123,
-    footerPx: 48,
-  },
-  a3: {
-    label: "A3",
-    shortMm: 297,
-    longMm: 420,
-    shortPx: 1123,
-    longPx: 1587,
-    footerPx: 56,
-  },
-  a2: {
-    label: "A2",
-    shortMm: 420,
-    longMm: 594,
-    shortPx: 1587,
-    longPx: 2245,
-    footerPx: 72,
-  },
-  a1: {
-    label: "A1",
-    shortMm: 594,
-    longMm: 841,
-    shortPx: 2245,
-    longPx: 3179,
-    footerPx: 96,
-  },
-  f4: {
-    label: "F4",
-    shortMm: 216,
-    longMm: 330,
-    shortPx: 816,
-    longPx: 1247,
-    footerPx: 48,
-  },
-  slide: {
-    label: "16:9 Slide",
-    shortMm: 190.5,
-    longMm: 338.7,
-    shortPx: 720,
-    longPx: 1280,
-    footerPx: 48,
-  },
+  a4: { label: "A4", shortMm: 210, longMm: 297, shortPx: 794, longPx: 1123, footerPx: 48 },
+  a3: { label: "A3", shortMm: 297, longMm: 420, shortPx: 1123, longPx: 1587, footerPx: 56 },
+  a2: { label: "A2", shortMm: 420, longMm: 594, shortPx: 1587, longPx: 2245, footerPx: 72 },
+  a1: { label: "A1", shortMm: 594, longMm: 841, shortPx: 2245, longPx: 3179, footerPx: 96 },
+  f4: { label: "F4", shortMm: 216, longMm: 330, shortPx: 816, longPx: 1247, footerPx: 48 },
+  slide: { label: "16:9 Slide", shortMm: 190.5, longMm: 338.7, shortPx: 720, longPx: 1280, footerPx: 48 },
 };
 
 const STICKY_COLORS = [
@@ -329,39 +318,22 @@ function formatTodayDDMMYYYY(): string {
   const d = new Date();
   const day = d.getDate();
   const month = d.getMonth() + 1;
-  return `${day < 10 ? "0" + day : day}-${
-    month < 10 ? "0" + month : month
-  }-${d.getFullYear()}`;
+  return `${day < 10 ? "0" + day : day}-${month < 10 ? "0" + month : month}-${d.getFullYear()}`;
 }
 
 function normalizeColorToHex(raw: string, fallback = DEFAULT_COVER_BG): string {
   const clean = (raw || "").trim();
   if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean.toLowerCase();
   if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
-    return (
-      "#" +
-      clean[1] +
-      clean[1] +
-      clean[2] +
-      clean[2] +
-      clean[3] +
-      clean[3]
-    ).toLowerCase();
+    return ("#" + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]).toLowerCase();
   }
-  const rgbMatch = clean.match(
-    /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i
-  );
+  const rgbMatch = clean.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
   if (rgbMatch) {
     const toHex = (n: number) => {
       const h = Math.max(0, Math.min(255, n)).toString(16);
       return h.length < 2 ? "0" + h : h;
     };
-    return (
-      "#" +
-      toHex(Number(rgbMatch[1])) +
-      toHex(Number(rgbMatch[2])) +
-      toHex(Number(rgbMatch[3]))
-    ).toLowerCase();
+    return ("#" + toHex(Number(rgbMatch[1])) + toHex(Number(rgbMatch[2])) + toHex(Number(rgbMatch[3]))).toLowerCase();
   }
   return fallback;
 }
@@ -374,10 +346,7 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function getHatchCss(
-  pattern: HatchPatternId = "diagonal",
-  color = "#dc2626"
-): {
+function getHatchCss(pattern: HatchPatternId = "diagonal", color = "#dc2626"): {
   backgroundImage?: string;
   backgroundColor?: string;
   backgroundSize?: string;
@@ -388,10 +357,7 @@ function getHatchCss(
   if (pattern === "dots") {
     return {
       backgroundColor: tint,
-      backgroundImage: `radial-gradient(${hexToRgba(
-        color,
-        0.65
-      )} 1.5px, transparent 1.5px)`,
+      backgroundImage: `radial-gradient(${hexToRgba(color, 0.65)} 1.5px, transparent 1.5px)`,
       backgroundSize: "10px 10px",
     };
   }
@@ -466,9 +432,7 @@ function renderPolygonSvgForPdf(item: BoardItem, patId: string): string {
   const col = escapeHtml(item.color || "#dc2626");
   const sw = item.strokeWidth || 2.5;
   const pattern = item.hatchPattern || "diagonal";
-  const pointsAttr = pts
-    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join(" ");
+  const pointsAttr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const center = getPolygonCentroid(pts);
 
   let defsHtml = "";
@@ -512,11 +476,9 @@ function isLightHexColor(hex: string): boolean {
 function convertDriveLink(rawUrl: string): string {
   const url = rawUrl.trim();
   const matchD = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (matchD && matchD[1])
-    return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
+  if (matchD && matchD[1]) return `https://lh3.googleusercontent.com/d/${matchD[1]}`;
   const matchId = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (matchId && matchId[1])
-    return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
+  if (matchId && matchId[1]) return `https://lh3.googleusercontent.com/d/${matchId[1]}`;
   return url;
 }
 
@@ -526,6 +488,13 @@ function escapeHtml(str: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function getTextDecorationValue(item: BoardItem): string {
+  const parts: string[] = [];
+  if (item.textUnderline) parts.push("underline");
+  if (item.textStrike) parts.push("line-through");
+  return parts.length > 0 ? parts.join(" ") : "none";
 }
 
 function computeFittedCropBox(boxW: number, boxH: number, aspect: number) {
@@ -542,12 +511,7 @@ function computeFittedCropBox(boxW: number, boxH: number, aspect: number) {
 function processImageWithQuality(
   blob: Blob,
   qualityMode: ImageQualityMode
-): Promise<{
-  dataUrl: string;
-  width: number;
-  height: number;
-  tooLarge?: boolean;
-}> {
+): Promise<{ dataUrl: string; width: number; height: number; tooLarge?: boolean }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Gagal membaca file gambar"));
@@ -559,20 +523,19 @@ function processImageWithQuality(
         const natW = img.naturalWidth || 800;
         const natH = img.naturalHeight || 600;
         const ratio = natH / Math.max(1, natW);
-        const cardW = Math.min(432, Math.max(216, Math.round(natW * 0.25)));
-        const cardH = Math.max(120, Math.min(480, Math.round(cardW * ratio)));
+        const cardW = Math.min(480, Math.max(240, Math.round(natW * 0.28)));
+        const cardH = Math.max(140, Math.min(540, Math.round(cardW * ratio)));
 
-        if (qualityMode === "original" && rawDataUrl.length <= 780000) {
+        if (qualityMode === "original" && rawDataUrl.length <= 820000) {
           resolve({ dataUrl: rawDataUrl, width: cardW, height: cardH });
           return;
         }
 
         const isHd = qualityMode === "hd" || qualityMode === "original";
-        const maxSide = isHd ? 2048 : 1200;
-        const maxChars = isHd ? 760000 : 460000;
-        const startQuality = isHd ? 0.92 : 0.8;
-        const mimeType =
-          isHd && blob.type === "image/png" ? "image/png" : "image/jpeg";
+        const maxSide = isHd ? 2400 : 1280;
+        const maxChars = isHd ? 800000 : 480000;
+        const startQuality = isHd ? 0.93 : 0.82;
+        const mimeType = isHd && blob.type === "image/png" ? "image/png" : "image/jpeg";
 
         let targetW = natW;
         let targetH = natH;
@@ -599,12 +562,12 @@ function processImageWithQuality(
 
         let q = startQuality;
         let dataUrl = canvas.toDataURL(mimeType, q);
-        while (dataUrl.length > maxChars && q > 0.4) {
+        while (dataUrl.length > maxChars && q > 0.45) {
           q -= 0.1;
           dataUrl = canvas.toDataURL("image/jpeg", q);
         }
-        let scaleStep = 0.8;
-        while (dataUrl.length > maxChars && scaleStep >= 0.4) {
+        let scaleStep = 0.85;
+        while (dataUrl.length > maxChars && scaleStep >= 0.45) {
           const sw = Math.round(targetW * scaleStep);
           const sh = Math.round(targetH * scaleStep);
           const c2 = document.createElement("canvas");
@@ -615,7 +578,7 @@ function processImageWithQuality(
             ctx2.fillStyle = "#ffffff";
             ctx2.fillRect(0, 0, sw, sh);
             ctx2.drawImage(canvas, 0, 0, sw, sh);
-            dataUrl = c2.toDataURL("image/jpeg", 0.78);
+            dataUrl = c2.toDataURL("image/jpeg", 0.8);
           }
           scaleStep -= 0.15;
         }
@@ -623,13 +586,44 @@ function processImageWithQuality(
           dataUrl,
           width: cardW,
           height: cardH,
-          tooLarge: qualityMode === "original" && rawDataUrl.length > 780000,
+          tooLarge: qualityMode === "original" && rawDataUrl.length > 820000,
         });
       };
       img.src = rawDataUrl;
     };
     reader.readAsDataURL(blob);
   });
+}
+
+// Loader dinamis PDF.js resolusi tinggi tanpa perlu instalasi npm manual
+async function loadPdfJsLib(): Promise<any> {
+  const w = window as any;
+  if (w.pdfjsLib) return w.pdfjsLib;
+  await new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Gagal memuat mesin PDF"));
+    document.head.appendChild(script);
+  });
+  if (w.pdfjsLib) {
+    w.pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+  return w.pdfjsLib;
+}
+
+// Daftarkan custom font (.ttf, .otf, .woff, .woff2) ke document.fonts
+async function registerCustomFontFace(fontName: string, dataUrl: string) {
+  try {
+    if (typeof window !== "undefined" && (window as any).FontFace) {
+      const face = new (window as any).FontFace(fontName, `url(${dataUrl})`);
+      const loaded = await face.load();
+      (document as any).fonts.add(loaded);
+    }
+  } catch (err) {
+    console.error("Gagal memuat custom font:", err);
+  }
 }
 
 function computeSmartAlignment(
@@ -657,16 +651,8 @@ function computeSmartAlignment(
     const oh = o.height || 180;
     const xCand = [
       { diff: Math.abs(x - o.x), nextX: o.x, gPos: o.x },
-      {
-        diff: Math.abs(x + w / 2 - (o.x + ow / 2)),
-        nextX: o.x + ow / 2 - w / 2,
-        gPos: o.x + ow / 2,
-      },
-      {
-        diff: Math.abs(x + w - (o.x + ow)),
-        nextX: o.x + ow - w,
-        gPos: o.x + ow,
-      },
+      { diff: Math.abs(x + w / 2 - (o.x + ow / 2)), nextX: o.x + ow / 2 - w / 2, gPos: o.x + ow / 2 },
+      { diff: Math.abs(x + w - (o.x + ow)), nextX: o.x + ow - w, gPos: o.x + ow },
       { diff: Math.abs(x - (o.x + ow)), nextX: o.x + ow, gPos: o.x + ow },
       { diff: Math.abs(x + w - o.x), nextX: o.x - w, gPos: o.x },
     ];
@@ -679,16 +665,8 @@ function computeSmartAlignment(
     }
     const yCand = [
       { diff: Math.abs(y - o.y), nextY: o.y, gPos: o.y },
-      {
-        diff: Math.abs(y + h / 2 - (o.y + oh / 2)),
-        nextY: o.y + oh / 2 - h / 2,
-        gPos: o.y + oh / 2,
-      },
-      {
-        diff: Math.abs(y + h - (o.y + oh)),
-        nextY: o.y + oh - h,
-        gPos: o.y + oh,
-      },
+      { diff: Math.abs(y + h / 2 - (o.y + oh / 2)), nextY: o.y + oh / 2 - h / 2, gPos: o.y + oh / 2 },
+      { diff: Math.abs(y + h - (o.y + oh)), nextY: o.y + oh - h, gPos: o.y + oh },
       { diff: Math.abs(y - (o.y + oh)), nextY: o.y + oh, gPos: o.y + oh },
       { diff: Math.abs(y + h - o.y), nextY: o.y - h, gPos: o.y },
     ];
@@ -720,12 +698,15 @@ export default function ProjectWhiteboard({
 }: ProjectWhiteboardProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const fontInputRef = useRef<HTMLInputElement | null>(null);
 
   const schematicUnlocked = isSchematicOrLater(project);
   const [activeBoardId, setActiveBoardId] = useState<BoardTabId>(() =>
     schematicUnlocked ? "render_3d" : "moodboard"
   );
   const [customBoards, setCustomBoards] = useState<CustomRoomBoard[]>([]);
+  const [customFonts, setCustomFonts] = useState<CustomFontEntry[]>([]);
 
   const [allProjectItems, setAllProjectItems] = useState<BoardItem[]>([]);
   const [loadingBoard, setLoadingBoard] = useState(true);
@@ -762,7 +743,6 @@ export default function ProjectWhiteboard({
   );
   const [draggedPageIdx, setDraggedPageIdx] = useState<number | null>(null);
 
-  // Cover per Board
   const [includeCoverPage, setIncludeCoverPage] = useState<boolean>(true);
   const [coverSubtitle, setCoverSubtitle] = useState<string>(
     getDefaultCoverSubtitle(schematicUnlocked ? "render_3d" : "moodboard", [])
@@ -790,7 +770,6 @@ export default function ProjectWhiteboard({
   const [isDraggingExternal, setIsDraggingExternal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Apple Pencil, Straight Line, Multi-Touch Gesture & Undo/Redo
   const [penColor, setPenColor] = useState("#dc2626");
   const [penWidth, setPenWidth] = useState(3);
   const [straightLineMode, setStraightLineMode] = useState<boolean>(false);
@@ -945,7 +924,7 @@ export default function ProjectWhiteboard({
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 3000);
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 3200);
   };
 
   const snapVal = (val: number, enabled = snapToGrid): number =>
@@ -962,7 +941,7 @@ export default function ProjectWhiteboard({
     setRedoStack([]);
   };
 
-  // Sinkron daftar papan ruangan per proyek
+  // Sinkron daftar papan ruangan & custom fonts studio
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, "project_whiteboard_settings", project.id),
@@ -979,7 +958,7 @@ export default function ProjectWhiteboard({
     return () => unsub();
   }, [project.id]);
 
-  // Sinkron default cover studio global
+  // Sinkron default cover & custom font studio global
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, "studio_settings", "whiteboard_defaults"),
@@ -998,14 +977,22 @@ export default function ProjectWhiteboard({
           ) {
             setStudioDefaultTextMode(data.defaultCoverTextMode);
           }
+          if (Array.isArray(data.customFonts)) {
+            setCustomFonts(data.customFonts);
+            data.customFonts.forEach((f: CustomFontEntry) => {
+              if (f.name && f.dataUrl) {
+                void registerCustomFontFace(f.name, f.dataUrl);
+              }
+            });
+          }
         }
       },
-      (err) => console.error("Gagal memuat default cover:", err)
+      (err) => console.error("Gagal memuat default cover/font:", err)
     );
     return () => unsub();
   }, []);
 
-  // Sinkron pengaturan lembar, header ruangan & kop bawah per board
+  // Sinkron pengaturan lembar per board
   useEffect(() => {
     setSelectedId(null);
     setSelectedIds([]);
@@ -1776,7 +1763,138 @@ export default function ProjectWhiteboard({
     if (ok > 0) showToast(`${ok} foto berhasil ditempel!`);
   };
 
-  // Keyboard Shortcuts Lengkap (Ctrl+C/V/D/Z/Y/G, Spasi Pan, Panah, Delete)
+  // =========================================================================
+  // IMPORT PDF KUALITAS TINGGI (SCALE 2.5x SETARA ~240-300 DPI)
+  // =========================================================================
+  const handlePdfUpload = async (file: File, dropWorldPos?: Point) => {
+    if (!file || file.type !== "application/pdf") return;
+    showToast("Merender PDF resolusi tinggi (harap tunggu)...");
+    try {
+      const pdfjsLib = await loadPdfJsLib();
+      const arrayBuffer = await file.arrayBuffer();
+      const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const totalPages = pdfDoc.numPages || 1;
+      const maxPagesToImport = Math.min(totalPages, 12);
+      const basePos = dropWorldPos || getViewportCenterWorld();
+      const baseTitle = file.name.replace(/\.pdf$/i, "");
+
+      for (let pageNum = 1; pageNum <= maxPagesToImport; pageNum++) {
+        const page = await pdfDoc.getPage(pageNum);
+        const unscaledViewport = page.getViewport({ scale: 1 });
+        // Scale 2.5 - 3.0 menjaga ketajaman garis CAD/DED tanpa melebihi batas dokumen Firestore
+        const targetMaxPx = 2200;
+        const autoScale = Math.min(
+          3.0,
+          Math.max(
+            2.0,
+            targetMaxPx / Math.max(1, Math.max(unscaledViewport.width, unscaledViewport.height))
+          )
+        );
+        const viewport = page.getViewport({ scale: autoScale });
+
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        // Kompres cerdas di bawah 780 KB per halaman agar aman tersimpan real-time di Firestore
+        let q = 0.92;
+        let dataUrl = canvas.toDataURL("image/jpeg", q);
+        while (dataUrl.length > 780000 && q > 0.5) {
+          q -= 0.08;
+          dataUrl = canvas.toDataURL("image/jpeg", q);
+        }
+
+        const ratio = canvas.height / Math.max(1, canvas.width);
+        const cardW = Math.min(640, Math.max(360, Math.round(paperW * 0.52)));
+        const cardH = Math.max(180, Math.round(cardW * ratio));
+
+        await saveImageToBoard(
+          dataUrl,
+          totalPages > 1 ? `${baseTitle} — Hal ${pageNum}` : baseTitle,
+          {
+            x: basePos.x + (pageNum - 1) * 36,
+            y: basePos.y + (pageNum - 1) * 36,
+          },
+          cardW,
+          cardH
+        );
+      }
+
+      if (totalPages > maxPagesToImport) {
+        showToast(
+          `${maxPagesToImport} halaman pertama PDF berhasil ditempel tajam (dari ${totalPages} halaman).`
+        );
+      } else {
+        showToast(
+          `${maxPagesToImport} halaman PDF kualitas HD berhasil ditempel ke Whiteboard!`
+        );
+      }
+    } catch (err) {
+      console.error("Gagal memproses PDF:", err);
+      alert(
+        "Gagal memproses file PDF. Pastikan file PDF tidak dikunci password."
+      );
+    }
+  };
+
+  // =========================================================================
+  // UPLOAD FILE FONT SENDIRI (.TTF, .OTF, .WOFF, .WOFF2)
+  // =========================================================================
+  const handleUploadCustomFont = async (file: File) => {
+    if (!file) return;
+    if (file.size > 450000) {
+      alert(
+        "Ukuran file font maksimal 450 KB agar tersinkron cepat ke semua perangkat tim."
+      );
+      return;
+    }
+    const cleanName = file.name
+      .replace(/\.[^/.]+$/, "")
+      .replace(/[^a-zA-Z0-9 _-]/g, "")
+      .trim();
+    if (!cleanName) return;
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || "");
+      await registerCustomFontFace(cleanName, dataUrl);
+
+      const nextFonts = [
+        ...customFonts.filter(
+          (f) => f.name.toLowerCase() !== cleanName.toLowerCase()
+        ),
+        { name: cleanName, dataUrl },
+      ];
+      setCustomFonts(nextFonts);
+
+      try {
+        await setDoc(
+          doc(db, "studio_settings", "whiteboard_defaults"),
+          { customFonts: nextFonts, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      } catch (err) {
+        console.error("Gagal menyimpan custom font:", err);
+      }
+
+      if (selectedItem && selectedItem.type === "text") {
+        await handleUpdateItemField(selectedItem.id, {
+          fontFamily: `'${cleanName}', sans-serif`,
+        });
+      }
+      showToast(`Font "${cleanName}" berhasil di-upload dan siap dipakai!`);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Keyboard Shortcuts Lengkap
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
@@ -1892,7 +2010,7 @@ export default function ProjectWhiteboard({
     showSiteMapModal,
   ]);
 
-  // Global Paste: Prioritaskan gambar eksternal, jika kosong paste objek internal (Ctrl+V)
+  // Global Paste
   useEffect(() => {
     const handleGlobalPaste: EventListener = (event: Event) => {
       const e = event as ClipboardEvent;
@@ -2000,7 +2118,13 @@ export default function ProjectWhiteboard({
     e.preventDefault();
     setIsDraggingExternal(false);
     const dropPos = screenToWorld(e.clientX, e.clientY);
-    const droppedFiles = Array.from(e.dataTransfer.files || []).filter(
+    const allFiles = Array.from(e.dataTransfer.files || []);
+    const pdfFile = allFiles.find((f) => f.type === "application/pdf");
+    if (pdfFile) {
+      await handlePdfUpload(pdfFile, dropPos);
+      return;
+    }
+    const droppedFiles = allFiles.filter(
       (f) => f.type && f.type.indexOf("image/") === 0
     );
     if (droppedFiles.length > 0) {
@@ -2037,7 +2161,7 @@ export default function ProjectWhiteboard({
       return pIdx >= 0;
     });
     if (photos.length === 0)
-      return showToast("Belum ada foto tidak terkunci untuk dirapikan.");
+      return showToast("Belum ada foto/PDF tidak terkunci untuk dirapikan.");
 
     const buckets: BoardItem[][] = [];
     for (let p = 0; p < pageCount; p++) buckets.push([]);
@@ -2106,10 +2230,10 @@ export default function ProjectWhiteboard({
     });
 
     await Promise.all(updates);
-    showToast("Semua foto sudah rapi sejajar!");
+    showToast("Semua foto & halaman PDF sudah rapi sejajar!");
   };
 
-  // Export PDF (mendukung grid 12/baris, Header Nama Ruangan, Footer Custom, Poligon & Simbol)
+  // Export PDF (termasuk style Rich Text & Custom Font)
   const handleExportPDF = () => {
     const framesList = items.filter((i) => i.type === "frame");
     const cardsList = items
@@ -2135,6 +2259,15 @@ export default function ProjectWhiteboard({
       month: "long",
       year: "numeric",
     });
+
+    const customFontCss = customFonts
+      .map(
+        (f) =>
+          `@font-face{font-family:'${escapeHtml(f.name)}';src:url('${
+            f.dataUrl
+          }');}`
+      )
+      .join("");
 
     const boardLabelFooter = getBoardDisplayLabel(activeBoardId, customBoards);
     const footerScale = spec.footerPx / 48;
@@ -2309,13 +2442,20 @@ export default function ProjectWhiteboard({
               c.content || ""
             )}</div></div>`;
           }
+
+          const tw = c.width || 280;
+          const fFam = escapeHtml(c.fontFamily || "Inter, Arial, sans-serif");
+          const fWeight = c.fontWeight || "bold";
+          const fStyle = c.fontStyle || "normal";
+          const tDec = getTextDecorationValue(c);
+          const tAlign = c.textAlign || "left";
           return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
             relY
-          )};opacity:${op};transform:rotate(${rot}deg);padding:2px 6px;font-size:${
-            c.fontSize || 18
-          }px;font-weight:700;color:${escapeHtml(
+          )};width:${pctW(tw)};opacity:${op};transform:rotate(${rot}deg);padding:4px 8px;font-family:${fFam};font-size:${
+            c.fontSize || 20
+          }px;font-weight:${fWeight};font-style:${fStyle};text-decoration:${tDec};text-align:${tAlign};line-height:1.35;color:${escapeHtml(
             c.color || "#171717"
-          )};white-space:nowrap;z-index:${zIdx};">${escapeHtml(
+          )};white-space:pre-wrap;word-break:break-word;z-index:${zIdx};">${escapeHtml(
             c.content || ""
           )}</div>`;
         })
@@ -2466,7 +2606,7 @@ export default function ProjectWhiteboard({
       boardLabelFooter
     )}_${escapeHtml(
       project.name
-    )}</title><style>@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${escapeHtml(
+    )}</title><style>${customFontCss}@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${escapeHtml(
       boardLabelFooter
     )})</strong> — Aktifkan <em>Background graphics</em> saat Simpan PDF.</div><button onclick="window.print()">Cetak / Simpan PDF</button></div>${sheetsHtml.join(
       ""
@@ -2482,7 +2622,7 @@ export default function ProjectWhiteboard({
     win.document.close();
   };
 
-  // Tambah Item Baru (Sticky, Text, Hatch, SiteMap, Polygon, Frame, Symbol)
+  // Tambah Item Baru
   const addNewBoardItem = async (payload: any, toastText?: string) => {
     const full = {
       ...payload,
@@ -2518,20 +2658,35 @@ export default function ProjectWhiteboard({
     });
   };
 
-  const handleAddText = async () => {
+  const handleAddText = async (preset?: {
+    label?: string;
+    fontSize?: number;
+    fontWeight?: "normal" | "bold";
+    fontStyle?: "normal" | "italic";
+    fontFamily?: string;
+    width?: number;
+    height?: number;
+  }) => {
     const pos = getViewportCenterWorld();
+    setShowInspector(true);
     await addNewBoardItem({
       type: "text",
       x: snapVal(pos.x),
       y: snapVal(pos.y),
-      width: 264,
-      height: 48,
+      width: preset?.width || 312,
+      height: preset?.height || 72,
       rotation: 0,
       opacity: 1,
-      fontSize: 20,
+      fontSize: preset?.fontSize || 20,
+      fontFamily: preset?.fontFamily || "Inter, Arial, sans-serif",
+      fontWeight: preset?.fontWeight || "bold",
+      fontStyle: preset?.fontStyle || "normal",
+      textUnderline: false,
+      textStrike: false,
+      textAlign: "left",
       color: "#171717",
       zIndex: getNextTopZIndex(),
-      content: "Judul / Catatan",
+      content: preset?.label || "Judul / Catatan",
       locked: false,
     });
   };
@@ -2702,10 +2857,9 @@ export default function ProjectWhiteboard({
   };
 
   // =========================================================================
-  // POINTER & MULTI-TOUCH HANDLERS (iPad Apple Pencil, Pinch-Zoom, 2/3-Tap)
+  // POINTER & MULTI-TOUCH HANDLERS
   // =========================================================================
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // 1. Apple Pencil / Stylus: Auto-Draw (Palm Rejection)
     if (e.pointerType === "pen") {
       e.preventDefault();
       if (tool === "eraser") return;
@@ -2713,7 +2867,6 @@ export default function ProjectWhiteboard({
       return;
     }
 
-    // 2. Multi-Touch iPad (1 jari Pan, 2 jari Pinch-to-Zoom, 2-Tap Undo, 3-Tap Redo)
     if (e.pointerType === "touch") {
       const mt = multiTouchRef.current;
       mt.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2746,7 +2899,6 @@ export default function ProjectWhiteboard({
       return;
     }
 
-    // 3. Mouse Desktop
     if (tool === "pan" || spacePressed || e.button === 1) {
       e.preventDefault();
       setIsPanning(true);
@@ -2777,7 +2929,6 @@ export default function ProjectWhiteboard({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Multi-Touch iPad Pinch-to-Zoom + 2-Finger Pan
     if (e.pointerType === "touch") {
       const mt = multiTouchRef.current;
       if (mt.activeTouches.has(e.pointerId)) {
@@ -2917,7 +3068,6 @@ export default function ProjectWhiteboard({
         isPinchingRef.current = false;
         mt.maxTouchCount = 0;
 
-        // 2-Finger Tap = Undo | 3-Finger Tap = Redo
         if (!moved && elapsed < 280) {
           if (maxT === 2) void handleUndo();
           else if (maxT === 3) void handleRedo();
@@ -3100,6 +3250,7 @@ export default function ProjectWhiteboard({
       onDragLeave={handleExternalDragLeave}
       onDrop={handleExternalDrop}
     >
+      {/* Hidden File Inputs: Gambar, PDF Resolusi Tinggi, dan Custom Font */}
       <input
         ref={fileInputRef}
         type="file"
@@ -3109,6 +3260,28 @@ export default function ProjectWhiteboard({
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           if (files.length > 0) void handleImageFiles(files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) void handlePdfUpload(file);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={fontInputRef}
+        type="file"
+        accept=".ttf,.otf,.woff,.woff2"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) void handleUploadCustomFont(file);
           e.target.value = "";
         }}
       />
@@ -3133,7 +3306,6 @@ export default function ProjectWhiteboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Undo / Redo (juga aktif lewat 2-Finger Tap & 3-Finger Tap di iPad) */}
           <div className="flex items-center border border-neutral-300 bg-white">
             <button
               type="button"
@@ -3219,7 +3391,7 @@ export default function ProjectWhiteboard({
           <button
             type="button"
             onClick={handleAutoArrangePhotosGrid}
-            title="Rapikan foto ke grid"
+            title="Rapikan foto & PDF ke grid"
             className="px-2 py-1.5 text-[10px] uppercase tracking-wider border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 inline-flex items-center gap-1 cursor-pointer"
           >
             <LayoutGrid size={12} />
@@ -3346,7 +3518,7 @@ export default function ProjectWhiteboard({
         </div>
       </div>
 
-      {/* BAR SWITCHER MULTI-WHITEBOARD + TAMBAH PAPAN RUANGAN REAL-TIME */}
+      {/* BAR SWITCHER MULTI-WHITEBOARD */}
       <div className="bg-neutral-50 border-b border-neutral-200 px-3 md:px-5 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold inline-flex items-center gap-1">
@@ -3400,7 +3572,6 @@ export default function ProjectWhiteboard({
                 </span>
               </button>
 
-              {/* PAPAN PER RUANGAN TAMBAHAN */}
               {customBoards.map((rb) => {
                 const cnt = allProjectItems.filter(
                   (i) => i.boardId === rb.id
@@ -3452,9 +3623,9 @@ export default function ProjectWhiteboard({
         </div>
 
         <span className="text-[10px] text-neutral-500 hidden xl:inline">
-          <strong>Shift+Klik</strong> pilih banyak • <strong>Ctrl+G</strong>{" "}
-          Group • <strong>Ctrl+C/V</strong> Copy-Paste • <strong>iPad:</strong>{" "}
-          Pencil coret, 2 jari Zoom/Undo
+          <strong>Tarik / Upload PDF</strong> resolusi tinggi •{" "}
+          <strong>Shift+Klik</strong> Multi-Select • <strong>Ctrl+G</strong>{" "}
+          Group • <strong>Ctrl+C/V</strong> Copy-Paste
         </span>
       </div>
 
@@ -3466,7 +3637,7 @@ export default function ProjectWhiteboard({
               <div className="bg-white border-2 border-dashed border-neutral-900 px-10 py-8 text-center shadow-2xl">
                 <Upload size={32} className="mx-auto text-neutral-900 mb-3" />
                 <p className="text-sm font-semibold text-neutral-900 uppercase tracking-wider">
-                  Lepaskan Foto / Peta di Sini
+                  Lepaskan File PDF / Foto / Peta di Sini
                 </p>
               </div>
             </div>
@@ -3479,7 +3650,7 @@ export default function ProjectWhiteboard({
           )}
 
           {/* TOOLBAR KIRI */}
-          <div className="absolute left-3 md:left-4 top-4 z-30 bg-white border border-neutral-200 shadow-lg p-1.5 flex flex-col gap-1">
+          <div className="absolute left-3 md:left-4 top-4 z-30 bg-white border border-neutral-200 shadow-lg p-1.5 flex flex-col gap-1 max-h-[82vh] overflow-y-auto">
             <button
               type="button"
               onClick={() => setTool("select")}
@@ -3503,6 +3674,31 @@ export default function ProjectWhiteboard({
               }`}
             >
               <Move size={17} />
+            </button>
+            <div className="h-px bg-neutral-200 my-1" />
+            <button
+              type="button"
+              onClick={() => pdfInputRef.current?.click()}
+              title="Upload PDF Kualitas Tinggi (Denah / DED / Presentasi)"
+              className="p-2.5 text-rose-700 bg-rose-50 hover:bg-rose-100 cursor-pointer flex items-center justify-center"
+            >
+              <FileUp size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Upload Foto HD dari PC / iPad"
+              className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
+            >
+              <Upload size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowImageModal(true)}
+              title="Tempel Foto lewat Link Drive / URL"
+              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
+            >
+              <ImageIcon size={17} />
             </button>
             <div className="h-px bg-neutral-200 my-1" />
             <button
@@ -3540,22 +3736,6 @@ export default function ProjectWhiteboard({
             <div className="h-px bg-neutral-200 my-1" />
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Upload Foto HD dari PC / iPad"
-              className="p-2.5 text-neutral-700 hover:bg-emerald-100 cursor-pointer flex items-center justify-center"
-            >
-              <Upload size={17} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowImageModal(true)}
-              title="Tempel Foto lewat Link Drive / URL"
-              className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
-            >
-              <ImageIcon size={17} />
-            </button>
-            <button
-              type="button"
               onClick={() => void handleAddSticky("yellow")}
               title="Sticky Note"
               className="p-2.5 text-neutral-700 hover:bg-amber-100 cursor-pointer flex items-center justify-center"
@@ -3565,7 +3745,7 @@ export default function ProjectWhiteboard({
             <button
               type="button"
               onClick={() => void handleAddText()}
-              title="Teks Judul"
+              title="Tambah Teks (Atur Font, Ukuran, Bold/Italic/Underline/Coret & Rata)"
               className="p-2.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center"
             >
               <Type size={17} />
@@ -3605,7 +3785,7 @@ export default function ProjectWhiteboard({
             </button>
           </div>
 
-          {/* SUB-TOOLBAR PENA + MODE GARIS LURUS (SKETSA EKSISTING iPAD) */}
+          {/* SUB-TOOLBAR PENA */}
           {(tool === "pen" || tool === "eraser") && (
             <div className="absolute left-16 md:left-20 top-4 z-30 bg-white border border-neutral-200 shadow-lg px-3 py-2 flex flex-wrap items-center gap-3">
               {tool === "pen" ? (
@@ -3674,7 +3854,7 @@ export default function ProjectWhiteboard({
             </div>
           )}
 
-          {/* BAR BAWAH: DRAG-AND-DROP URUTAN HALAMAN + TOGGLE HEADER & KOP */}
+          {/* BAR BAWAH */}
           <div className="absolute bottom-3 left-3 md:left-4 right-3 z-30 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
             <div className="bg-white/95 backdrop-blur border border-neutral-200 px-2 py-1 flex items-center gap-1 pointer-events-auto shadow-sm overflow-x-auto max-w-full">
               <span className="text-[10px] uppercase tracking-wider text-neutral-400 px-1.5 whitespace-nowrap">
@@ -3797,7 +3977,7 @@ export default function ProjectWhiteboard({
               }}
               className="absolute top-0 left-0 w-0 h-0"
             >
-              {/* LEMBAR COVER OTOMATIS */}
+              {/* LEMBAR COVER */}
               {showPrintArea &&
                 includeCoverPage &&
                 (() => {
@@ -3965,7 +4145,7 @@ export default function ProjectWhiteboard({
                   );
                 })()}
 
-              {/* LEMBAR KERJA 1..N (MAX 12 PER BARIS + HEADER RUANGAN & KOP BAWAH EDITABLE) */}
+              {/* LEMBAR KERJA 1..N */}
               {showPrintArea &&
                 pageIndices.map((pIdx) => {
                   const origin = getPageOrigin(
@@ -4007,7 +4187,6 @@ export default function ProjectWhiteboard({
                         </span>
                       </div>
 
-                      {/* HEADER NAMA RUANGAN (LANGSUNG BISA DIKETIK) */}
                       {showPageHeader && (
                         <div
                           style={{
@@ -4040,7 +4219,6 @@ export default function ProjectWhiteboard({
                         </div>
                       )}
 
-                      {/* KOP BAWAH STUDIO (EDITABLE) */}
                       {includeStudioFooter && (
                         <div
                           style={{
@@ -4194,7 +4372,7 @@ export default function ProjectWhiteboard({
                 );
               })}
 
-              {/* LAYER 2: POLIGON, HATCH, SIMBOL, FOTO, STICKY, TEKS */}
+              {/* LAYER 2: POLIGON, HATCH, SIMBOL, FOTO/PDF, STICKY, RICH TEXT */}
               {cards.map((raw, idx) => {
                 const item = getMergedItem(raw);
                 const isSelected = selectedIds.indexOf(item.id) !== -1;
@@ -4684,8 +4862,9 @@ export default function ProjectWhiteboard({
                   );
                 }
 
-                const tw = item.width || 220;
-                const th = item.height || 42;
+                // RICH TEXT (Multiline, Font Family, Size, Bold, Italic, Underline, Strike, Align)
+                const tw = item.width || 288;
+                const th = item.height || 64;
                 return (
                   <div
                     key={item.id}
@@ -4693,40 +4872,67 @@ export default function ProjectWhiteboard({
                     style={{
                       left: item.x,
                       top: item.y,
-                      minWidth: 160,
+                      width: tw,
+                      minHeight: th,
                       opacity: op,
                       transform: `rotate(${rot}deg)`,
                       zIndex: isSelected ? 800 : zIdx,
                       pointerEvents: isDrawingOrPanningMode ? "none" : "auto",
                     }}
-                    className={`absolute px-2 py-1 border ${
+                    className={`absolute px-2 py-1 border flex flex-col ${
                       isLocked ? "cursor-default" : "cursor-move"
                     } ${
                       isSelected
-                        ? "border-blue-600 bg-white/80"
+                        ? "border-blue-600 bg-white/85 shadow-sm"
                         : "border-transparent hover:border-neutral-300"
                     }`}
                   >
-                    <input
-                      type="text"
+                    <textarea
                       value={item.content || ""}
-                      onPointerDown={(e) => e.stopPropagation()}
+                      rows={Math.max(1, (item.content || "").split("\n").length)}
+                      onPointerDown={(e) => {
+                        if (!isSelected) {
+                          handleSelectItem(item, e.shiftKey);
+                        }
+                        e.stopPropagation();
+                      }}
                       onChange={(e) =>
                         void handleUpdateItemField(item.id, {
                           content: e.target.value,
                         })
                       }
                       style={{
+                        fontFamily: item.fontFamily || "Inter, Arial, sans-serif",
                         fontSize: `${item.fontSize || 20}px`,
+                        fontWeight: item.fontWeight || "bold",
+                        fontStyle: item.fontStyle || "normal",
+                        textDecoration: getTextDecorationValue(item),
+                        textAlign: item.textAlign || "left",
+                        lineHeight: 1.35,
                         color: item.color || "#171717",
                       }}
-                      className="font-bold bg-transparent focus:outline-none select-text"
+                      className="w-full h-full bg-transparent resize-none focus:outline-none select-text overflow-hidden"
                     />
+                    {isSelected && !isLocked && (
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setResizeState({
+                            id: item.id,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            origW: tw,
+                            origH: th,
+                          });
+                        }}
+                        className="absolute right-0 bottom-0 w-3 h-3 bg-blue-600 cursor-nwse-resize"
+                      />
+                    )}
                   </div>
                 );
               })}
 
-              {/* GARIS PANDUAN RATA OTOMATIS */}
+              {/* GARIS PANDUAN RATA */}
               {activeGuides.map((g, idx) =>
                 g.axis === "x" ? (
                   <div
@@ -4755,7 +4961,7 @@ export default function ProjectWhiteboard({
                 )
               )}
 
-              {/* LAYER 3: CORETAN PENA & APPLE PENCIL (SMOOTH CURVE) */}
+              {/* LAYER 3: CORETAN PENA */}
               <svg
                 className="absolute top-0 left-0 overflow-visible z-[900]"
                 width="1"
@@ -4861,31 +5067,93 @@ export default function ProjectWhiteboard({
                 </button>
               </div>
             ) : !selectedItem ? (
-              <div className="p-5 text-xs text-neutral-500 space-y-2.5">
-                <p className="font-medium text-neutral-800">
-                  Belum ada objek dipilih.
+              <div className="p-4 text-xs text-neutral-600 space-y-3">
+                <p className="font-semibold text-neutral-900">
+                  Tambah Konten & Dokumen
                 </p>
                 <button
                   type="button"
-                  onClick={() => setShowSiteMapModal(true)}
-                  className="w-full py-2 px-3 bg-sky-700 hover:bg-sky-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => pdfInputRef.current?.click()}
+                  className="w-full py-2.5 px-3 bg-rose-600 hover:bg-rose-700 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <MapIcon size={14} /> Ambil Peta Google Maps
+                  <FileUp size={14} /> Upload PDF Resolusi Tinggi
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleAddSitePolygon()}
-                  className="w-full py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Hexagon size={14} /> Poligon Site Bebas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSymbolModal(true)}
+                  onClick={() => fileInputRef.current?.click()}
                   className="w-full py-2 px-3 bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Compass size={14} /> Scrapbook Simbol
+                  <Upload size={14} /> Upload Foto HD
                 </button>
+
+                <div className="pt-2 border-t border-neutral-200 space-y-1.5">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-400 block">
+                    Preset Teks Cepat
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleAddText({
+                        label: "JUDUL UTAMA PROYEK",
+                        fontSize: 32,
+                        fontWeight: "bold",
+                        width: 408,
+                        height: 60,
+                      })
+                    }
+                    className="w-full text-left px-3 py-2 border border-neutral-200 hover:border-neutral-900 bg-neutral-50 font-bold text-sm text-neutral-900 cursor-pointer"
+                  >
+                    + Heading Besar (32px Bold)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleAddText({
+                        label: "Subjudul / Nama Zona",
+                        fontSize: 20,
+                        fontWeight: "bold",
+                        width: 312,
+                        height: 48,
+                      })
+                    }
+                    className="w-full text-left px-3 py-1.5 border border-neutral-200 hover:border-neutral-900 bg-neutral-50 font-semibold text-xs text-neutral-800 cursor-pointer"
+                  >
+                    + Subjudul (20px)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleAddText({
+                        label: "Keterangan konsep desain & spesifikasi material...",
+                        fontSize: 14,
+                        fontWeight: "normal",
+                        width: 336,
+                        height: 84,
+                      })
+                    }
+                    className="w-full text-left px-3 py-1.5 border border-neutral-200 hover:border-neutral-900 bg-neutral-50 font-normal text-xs text-neutral-600 cursor-pointer"
+                  >
+                    + Paragraf Keterangan (14px)
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-neutral-200 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowSiteMapModal(true)}
+                    className="w-full py-2 px-3 bg-sky-700 hover:bg-sky-800 text-white text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <MapIcon size={13} /> Ambil Peta Google Maps
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSymbolModal(true)}
+                    className="w-full py-2 px-3 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-900 text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Compass size={13} /> Scrapbook Simbol
+                  </button>
+                </div>
+
                 {clipboardItems.length > 0 && (
                   <button
                     type="button"
@@ -4967,6 +5235,230 @@ export default function ProjectWhiteboard({
                     </button>
                   )}
                 </div>
+
+                {/* PANEL TIPOGRAFI LENGKAP UNTUK OBJEK TEKS */}
+                {selectedItem.type === "text" && (
+                  <div className="space-y-3 pb-3 border-b border-neutral-200">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-neutral-500 block">
+                      Tipografi & Gaya Teks
+                    </span>
+
+                    {/* Pilihan Font Bawaan & Custom Font */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] text-neutral-500">
+                        Jenis Huruf (Font)
+                      </label>
+                      <select
+                        value={
+                          selectedItem.fontFamily || "Inter, Arial, sans-serif"
+                        }
+                        onChange={(e) =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            fontFamily: e.target.value,
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white text-xs text-neutral-900 cursor-pointer"
+                      >
+                        {customFonts.length > 0 && (
+                          <optgroup label="Font Studio (Upload)">
+                            {customFonts.map((cf) => (
+                              <option
+                                key={cf.name}
+                                value={`'${cf.name}', sans-serif`}
+                              >
+                                {cf.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        <optgroup label="Font Bawaan">
+                          {BUILTIN_FONTS.map((bf) => (
+                            <option key={bf.value} value={bf.value}>
+                              {bf.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => fontInputRef.current?.click()}
+                        className="w-full py-1.5 px-2.5 border border-dashed border-neutral-400 bg-neutral-50 hover:bg-neutral-100 text-neutral-800 text-[10px] uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload size={11} /> Upload File Font (.ttf / .otf / .woff)
+                      </button>
+                    </div>
+
+                    {/* Ukuran Font */}
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[10px] text-neutral-500">
+                        Ukuran Font (px)
+                      </label>
+                      <div className="flex items-center border border-neutral-300">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              fontSize: Math.max(
+                                8,
+                                (selectedItem.fontSize || 20) - 2
+                              ),
+                            })
+                          }
+                          className="px-2 py-1 hover:bg-neutral-100 cursor-pointer"
+                        >
+                          <Minus size={11} />
+                        </button>
+                        <input
+                          type="number"
+                          min={8}
+                          max={200}
+                          value={selectedItem.fontSize || 20}
+                          onChange={(e) =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              fontSize: Math.max(
+                                8,
+                                Number(e.target.value) || 16
+                              ),
+                            })
+                          }
+                          className="w-12 text-center text-xs font-semibold focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateItemField(selectedItem.id, {
+                              fontSize: Math.min(
+                                200,
+                                (selectedItem.fontSize || 20) + 2
+                              ),
+                            })
+                          }
+                          className="px-2 py-1 hover:bg-neutral-100 cursor-pointer"
+                        >
+                          <Plus size={11} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Bold, Italic, Underline, Strikethrough */}
+                    <div className="grid grid-cols-4 gap-1">
+                      <button
+                        type="button"
+                        title="Tebal (Bold)"
+                        onClick={() =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            fontWeight:
+                              (selectedItem.fontWeight || "bold") === "bold"
+                                ? "normal"
+                                : "bold",
+                          })
+                        }
+                        className={`py-1.5 border flex justify-center cursor-pointer ${
+                          (selectedItem.fontWeight || "bold") === "bold"
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+                        }`}
+                      >
+                        <Bold size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Miring (Italic)"
+                        onClick={() =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            fontStyle:
+                              selectedItem.fontStyle === "italic"
+                                ? "normal"
+                                : "italic",
+                          })
+                        }
+                        className={`py-1.5 border flex justify-center cursor-pointer ${
+                          selectedItem.fontStyle === "italic"
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+                        }`}
+                      >
+                        <Italic size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Garis Bawah (Underline)"
+                        onClick={() =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            textUnderline: !selectedItem.textUnderline,
+                          })
+                        }
+                        className={`py-1.5 border flex justify-center cursor-pointer ${
+                          selectedItem.textUnderline
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+                        }`}
+                      >
+                        <Underline size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Coret Tengah (Strikethrough)"
+                        onClick={() =>
+                          void handleUpdateItemField(selectedItem.id, {
+                            textStrike: !selectedItem.textStrike,
+                          })
+                        }
+                        className={`py-1.5 border flex justify-center cursor-pointer ${
+                          selectedItem.textStrike
+                            ? "bg-neutral-900 text-white border-neutral-900"
+                            : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+                        }`}
+                      >
+                        <Strikethrough size={13} />
+                      </button>
+                    </div>
+
+                    {/* Rata Kiri, Center, Kanan, Justify */}
+                    <div className="grid grid-cols-4 gap-1">
+                      {(
+                        [
+                          { id: "left", icon: AlignLeft, title: "Rata Kiri" },
+                          {
+                            id: "center",
+                            icon: AlignCenter,
+                            title: "Rata Tengah",
+                          },
+                          { id: "right", icon: AlignRight, title: "Rata Kanan" },
+                          {
+                            id: "justify",
+                            icon: AlignJustify,
+                            title: "Rata Kiri-Kanan",
+                          },
+                        ] as { id: TextAlignMode; icon: any; title: string }[]
+                      ).map((al) => {
+                        const IconComp = al.icon;
+                        const active =
+                          (selectedItem.textAlign || "left") === al.id;
+                        return (
+                          <button
+                            key={al.id}
+                            type="button"
+                            title={al.title}
+                            onClick={() =>
+                              void handleUpdateItemField(selectedItem.id, {
+                                textAlign: al.id,
+                              })
+                            }
+                            className={`py-1.5 border flex justify-center cursor-pointer ${
+                              active
+                                ? "bg-neutral-900 text-white border-neutral-900"
+                                : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100"
+                            }`}
+                          >
+                            <IconComp size={13} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {(selectedItem.type === "hatch" ||
                   selectedItem.type === "polygon") && (
@@ -5065,6 +5557,9 @@ export default function ProjectWhiteboard({
                   selectedItem.type === "hatch" ||
                   selectedItem.type === "polygon") && (
                   <div className="space-y-2 pb-3 border-b border-neutral-200">
+                    <span className="text-[10px] text-neutral-500 block">
+                      Warna
+                    </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {QUICK_PRO_COLORS.map((hex) => (
                         <button
