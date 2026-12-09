@@ -766,6 +766,58 @@ export default function App() {
     [email: string]: DirectChatMessage[];
   }>({});
 
+  // Simpan timestamp terakhir chat dibuka per akun agar notif hilang setelah dibaca
+  const readStorageKey = `atelier_chat_last_read_${currentEmailLower}`;
+  const [lastReadChatMap, setLastReadChatMap] = useState<{
+    [threadKey: string]: number;
+  }>(() => {
+    try {
+      const saved = window.localStorage.getItem(
+        `atelier_chat_last_read_${(currentUser?.email || "").toLowerCase()}`
+      );
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    if (!currentEmailLower) return;
+    try {
+      const saved = window.localStorage.getItem(readStorageKey);
+      setLastReadChatMap(saved ? JSON.parse(saved) : {});
+    } catch {
+      setLastReadChatMap({});
+    }
+  }, [currentEmailLower, readStorageKey]);
+
+  const markChatThreadAsRead = (threadEmail: string) => {
+    const key = (threadEmail || "").toLowerCase();
+    if (!key) return;
+    const nowMs = Date.now();
+    setLastReadChatMap((prev) => {
+      const updated = { ...prev, [key]: nowMs };
+      try {
+        window.localStorage.setItem(readStorageKey, JSON.stringify(updated));
+      } catch {
+        // Abaikan jika storage penuh
+      }
+      return updated;
+    });
+    setPrivateChatCounts((prev) => ({ ...prev, [key]: 0 }));
+  };
+
+  // Jika kotak chat sedang terbuka pada seseorang, otomatis tandai terbaca setiap ada pesan masuk
+  useEffect(() => {
+    if (!chatDockOpen || !activeChatMember) return;
+    const threadKey = isPrincipal
+      ? activeChatMember.id.toLowerCase()
+      : currentEmailLower;
+    if (threadKey) {
+      markChatThreadAsRead(threadKey);
+    }
+  }, [chatDockOpen, activeChatMember, privateChatsMap]);
+
   useEffect(() => {
     if (!currentUser) return;
     const q = isPrincipal
@@ -777,16 +829,22 @@ export default function App() {
     const unsub = onSnapshot(
       q,
       (snapshot) => {
-        const counts: { [key: string]: number } = {};
+        const unreadCounts: { [key: string]: number } = {};
         const grouped: {
           [key: string]: (DirectChatMessage & { _sortMs: number })[];
         } = {};
+
+        const activeThreadOpen =
+          chatDockOpen && activeChatMember
+            ? isPrincipal
+              ? activeChatMember.id.toLowerCase()
+              : currentEmailLower
+            : "";
 
         snapshot.forEach((d) => {
           const data = d.data() as any;
           if (!data.memberEmail) return;
           const em = String(data.memberEmail).toLowerCase();
-          counts[em] = (counts[em] || 0) + 1;
 
           const rawSender = String(
             data.senderEmail || data.senderId || ""
@@ -804,6 +862,16 @@ export default function App() {
             (data.createdAt && data.createdAt.seconds
               ? data.createdAt.seconds * 1000
               : 0);
+
+          // Hitung sebagai BELUM DIBACA hanya jika:
+          // 1. Pesan bukan dikirim oleh diri sendiri
+          // 2. Waktu pesan lebih baru dari terakhir kali thread dibuka
+          // 3. Thread tersebut tidak sedang terbuka di layar sekarang
+          const isFromOther = normalizedSenderId !== currentEmailLower;
+          const lastReadMs = lastReadChatMap[em] || 0;
+          if (isFromOther && sortMs > lastReadMs && activeThreadOpen !== em) {
+            unreadCounts[em] = (unreadCounts[em] || 0) + 1;
+          }
 
           if (!grouped[em]) grouped[em] = [];
           grouped[em].push({
@@ -824,7 +892,7 @@ export default function App() {
           sortedMap[em] = grouped[em].map(({ _sortMs, ...rest }) => rest);
         });
 
-        setPrivateChatCounts(counts);
+        setPrivateChatCounts(unreadCounts);
         setPrivateChatsMap(sortedMap);
       },
       (error) => {
@@ -832,19 +900,28 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, [currentUser, isPrincipal, currentEmailLower]);
+  }, [
+    currentUser,
+    isPrincipal,
+    currentEmailLower,
+    lastReadChatMap,
+    chatDockOpen,
+    activeChatMember,
+  ]);
 
   const openFloatingChatWithMember = (member: any) => {
     const emailLower = (member.email || "").toLowerCase();
     if (isPrincipal) {
+      markChatThreadAsRead(emailLower);
       setActiveChatMember({
         id: emailLower,
         name: member.name || emailLower,
         role: member.role || "Tim Studio",
         avatar: member.photoUrl || "",
-        unreadCount: privateChatCounts[emailLower] || 0,
+        unreadCount: 0,
       });
     } else {
+      markChatThreadAsRead(currentEmailLower);
       const principalAvatar =
         (userProfilesMap["miswandi.lubis2@gmail.com"] &&
           userProfilesMap["miswandi.lubis2@gmail.com"].photoUrl) ||
@@ -856,7 +933,7 @@ export default function App() {
         name: "Ar. M. Iswandi, ST., IAI.",
         role: "Principal Architect",
         avatar: principalAvatar,
-        unreadCount: privateChatCounts[currentEmailLower] || 0,
+        unreadCount: 0,
       });
     }
     setChatDockOpen(true);
@@ -5006,7 +5083,12 @@ export default function App() {
         isOpen={chatDockOpen}
         onToggleOpen={setChatDockOpen}
         activeMember={activeChatMember}
-        onSelectMember={setActiveChatMember}
+        onSelectMember={(member) => {
+          setActiveChatMember(member);
+          if (member) {
+            markChatThreadAsRead(isPrincipal ? member.id : currentEmailLower);
+          }
+        }}
         messages={
           activeChatMember
             ? privateChatsMap[
