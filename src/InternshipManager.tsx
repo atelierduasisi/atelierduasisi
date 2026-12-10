@@ -354,7 +354,7 @@ export default function InternshipManager({
   };
 
   // ============================================================================
-  // HANDLER SIMPAN JADWAL & LIBUR
+  // HANDLER SIMPAN JADWAL, LIBUR & PINDAH PROYEK CEPAT
   // ============================================================================
   const handleToggleWorkDay = (dayId: number) => {
     if (!editSetting) return;
@@ -442,6 +442,47 @@ export default function InternshipManager({
       console.error("Gagal menerapkan jadwal ke semua:", error);
     } finally {
       setSavingSchedule(false);
+    }
+  };
+
+  const handleQuickChangeProject = async (
+    intern: any,
+    nextProjectRaw: string
+  ) => {
+    let nextProject = nextProjectRaw;
+    if (nextProject === "__NEW_PROJECT__") {
+      const customName = window.prompt(
+        "Ketik nama proyek baru (contoh: Sanama+ Sudirman 01):"
+      );
+      if (!customName || !customName.trim()) return;
+      nextProject = customName.trim();
+    }
+
+    const key = intern.email.toLowerCase();
+    const existing = settingsMap[key] || buildDefaultSetting(intern);
+    const updated: InternSetting = {
+      ...existing,
+      project: nextProject,
+    };
+
+    try {
+      await setDoc(doc(db, "intern_settings", key), updated);
+      if (intern.id) {
+        try {
+          await updateDoc(doc(db, "staff", intern.id), {
+            project: nextProject,
+          });
+        } catch {
+          // Abaikan jika dokumen ada di koleksi berbeda
+        }
+      }
+      setSettingsMap((prev) => ({
+        ...prev,
+        [key]: updated,
+      }));
+    } catch (error) {
+      console.error("Gagal memindahkan proyek:", error);
+      alert("Gagal memindahkan proyek mahasiswa.");
     }
   };
 
@@ -1007,9 +1048,39 @@ export default function InternshipManager({
                           {intern.role}
                         </p>
                       </div>
-                      <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 bg-neutral-100 border border-neutral-200 text-neutral-800 shrink-0">
-                        {setting?.project || intern.project}
-                      </span>
+                      {isPrincipal ? (
+                        <select
+                          value={setting?.project || intern.project}
+                          onChange={(e) =>
+                            void handleQuickChangeProject(
+                              intern,
+                              e.target.value
+                            )
+                          }
+                          title="Klik untuk memindahkan/menukar proyek magang"
+                          className="text-[10px] uppercase tracking-wider px-2.5 py-1 bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-900 font-semibold shrink-0 cursor-pointer focus:outline-none focus:border-neutral-900"
+                        >
+                          {Array.from(
+                            new Set([
+                              ...availableProjects,
+                              setting?.project || intern.project,
+                            ])
+                          )
+                            .filter(Boolean)
+                            .map((projName) => (
+                              <option key={projName} value={projName}>
+                                {projName}
+                              </option>
+                            ))}
+                          <option value="__NEW_PROJECT__">
+                            + Ketik Nama Proyek Baru...
+                          </option>
+                        </select>
+                      ) : (
+                        <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 bg-neutral-100 border border-neutral-200 text-neutral-800 shrink-0">
+                          {setting?.project || intern.project}
+                        </span>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 text-center bg-neutral-50 border border-neutral-200 p-3">
@@ -1579,4 +1650,3 @@ export default function InternshipManager({
     </div>
   );
 }
-
