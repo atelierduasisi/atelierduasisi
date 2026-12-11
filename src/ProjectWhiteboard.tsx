@@ -1677,6 +1677,143 @@ export default function ProjectWhiteboard({
     );
   };
 
+  // Duplikat Lembar Kerja (Bisa beserta seluruh isi, atau lembar kosong dengan judul ruangan saja)
+  const handleDuplicatePage = async (
+    sourcePageIdx: number,
+    includeItems: boolean
+  ) => {
+    if (pageCount >= 36) {
+      return showToast("Maksimal 36 lembar kerja dalam satu papan.");
+    }
+    const targetPageIdx = sourcePageIdx + 1;
+    const nextCount = pageCount + 1;
+
+    // 1. Geser item yang berada di halaman setelah sourcePageIdx ke kanan sebanyak 1 halaman
+    const shiftPromises: Promise<void>[] = [];
+    for (let idx = pageCount - 1; idx >= targetPageIdx; idx--) {
+      const fromOrigin = getPageOrigin(
+        idx,
+        paperW,
+        paperH,
+        PAGE_GAP,
+        GRID_SIZE
+      );
+      const toOrigin = getPageOrigin(
+        idx + 1,
+        paperW,
+        paperH,
+        PAGE_GAP,
+        GRID_SIZE
+      );
+      const dx = toOrigin.x - fromOrigin.x;
+      const dy = toOrigin.y - fromOrigin.y;
+
+      items.forEach((it) => {
+        if (it.type === "stroke") return;
+        const w = it.width || 240;
+        const h = it.height || 180;
+        const pIdx = getPageIndexAtPoint(
+          it.x + w / 2,
+          it.y + h / 2,
+          paperW,
+          paperH,
+          PAGE_GAP,
+          GRID_SIZE,
+          pageCount,
+          includeCoverPage
+        );
+        if (pIdx === idx) {
+          shiftPromises.push(
+            handleUpdateItemField(it.id, { x: it.x + dx, y: it.y + dy })
+          );
+        }
+      });
+    }
+
+    // 2. Geser & salin judul header ruangan (pageTitles)
+    const nextTitles: { [idx: number]: string } = {};
+    Object.keys(pageTitles).forEach((k) => {
+      const numIdx = Number(k);
+      if (isNaN(numIdx)) return;
+      if (numIdx <= sourcePageIdx) {
+        nextTitles[numIdx] = pageTitles[numIdx];
+      } else {
+        nextTitles[numIdx + 1] = pageTitles[numIdx];
+      }
+    });
+    const baseTitle = (pageTitles[sourcePageIdx] || "").trim();
+    nextTitles[targetPageIdx] = baseTitle
+      ? `${baseTitle}${includeItems ? " (COPY)" : " (REVISI)"}`
+      : "";
+
+    setPageCount(nextCount);
+    setPageTitles(nextTitles);
+    await saveBoardSettings({ pageCount: nextCount, pageTitles: nextTitles });
+    await Promise.all(shiftPromises);
+
+    // 3. Jika mode "Duplikat + Isi", gandakan seluruh objek di lembar sumber ke lembar baru
+    if (includeItems) {
+      const srcOrigin = getPageOrigin(
+        sourcePageIdx,
+        paperW,
+        paperH,
+        PAGE_GAP,
+        GRID_SIZE
+      );
+      const dstOrigin = getPageOrigin(
+        targetPageIdx,
+        paperW,
+        paperH,
+        PAGE_GAP,
+        GRID_SIZE
+      );
+      const dx = dstOrigin.x - srcOrigin.x;
+      const dy = dstOrigin.y - srcOrigin.y;
+
+      const sourceItems = items.filter((it) => {
+        if (it.type === "stroke") return false;
+        const w = it.width || 240;
+        const h = it.height || 180;
+        return (
+          getPageIndexAtPoint(
+            it.x + w / 2,
+            it.y + h / 2,
+            paperW,
+            paperH,
+            PAGE_GAP,
+            GRID_SIZE,
+            pageCount,
+            includeCoverPage
+          ) === sourcePageIdx
+        );
+      });
+
+      const created: BoardItem[] = [];
+      for (let i = 0; i < sourceItems.length; i++) {
+        const clone: any = { ...sourceItems[i] };
+        delete clone.id;
+        clone.x = Math.round((sourceItems[i].x || 0) + dx);
+        clone.y = Math.round((sourceItems[i].y || 0) + dy);
+        clone.locked = false;
+        clone.zIndex = getNextTopZIndex() + i;
+        clone.createdAtMs = Date.now() + i;
+        clone.createdAt = serverTimestamp();
+        const ref = await addDoc(collection(db, "project_whiteboards"), clone);
+        created.push({ ...clone, id: ref.id });
+      }
+      if (created.length > 0) {
+        pushUndo({ kind: "add", items: created });
+      }
+    }
+
+    setTimeout(() => focusPage(targetPageIdx), 80);
+    showToast(
+      includeItems
+        ? `Lembar ${sourcePageIdx + 1} diduplikat beserta seluruh isinya!`
+        : `Lembar ${sourcePageIdx + 1} diduplikat (judul ruangan saja, siap diisi gambar revisi)!`
+    );
+  };
+
   const screenToWorld = (clientX: number, clientY: number): Point => {
     const rect = viewportRef.current?.getBoundingClientRect();
     const { pan: curPan, zoom: curZoom } = panZoomRef.current;
@@ -2619,7 +2756,10 @@ export default function ProjectWhiteboard({
         })
         .join("");
 
-      const boardLabelFooter = getBoardDisplayLabel(activeBoardId, customBoards);
+      const boardLabelFooter = getBoardDisplayLabel(
+        activeBoardId,
+        customBoards
+      );
       const footerScale = spec.footerPx / 48;
       const strokesHtml = strokesList
         .map(
@@ -2684,9 +2824,9 @@ export default function ProjectWhiteboard({
             const tf = `rotate(${rot}deg) scale(${sx}, ${sy})`;
 
             if (c.type === "polygon") {
-              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-                relY
-              )};width:${pctW(c.width || 240)};height:${pctH(
+              return `<div style="position:absolute;left:${pctX(
+                relX
+              )};top:${pctY(relY)};width:${pctW(c.width || 240)};height:${pctH(
                 c.height || 170
               )};opacity:${op};transform:${tf};z-index:${zIdx};overflow:visible;">${renderPolygonSvgForPdf(
                 c,
@@ -2712,9 +2852,9 @@ export default function ProjectWhiteboard({
                     c.content
                   )}</div>`
                 : "";
-              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-                relY
-              )};width:${pctW(c.width || 240)};height:${pctH(
+              return `<div style="position:absolute;left:${pctX(
+                relX
+              )};top:${pctY(relY)};width:${pctW(c.width || 240)};height:${pctH(
                 c.height || 168
               )};opacity:${op};transform:${tf};border:${
                 c.strokeWidth || 2
@@ -2724,9 +2864,11 @@ export default function ProjectWhiteboard({
             }
             if (c.type === "symbol") {
               const def = getSymbolDef(c.symbolId);
-              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-                relY
-              )};width:${pctW(c.width || def.defaultW)};height:${pctH(
+              return `<div style="position:absolute;left:${pctX(
+                relX
+              )};top:${pctY(relY)};width:${pctW(
+                c.width || def.defaultW
+              )};height:${pctH(
                 c.height || def.defaultH
               )};opacity:${op};display:flex;align-items:center;justify-content:center;transform:${tf};z-index:${zIdx};">${renderSymbolSvgString(
                 def.id,
@@ -2769,18 +2911,18 @@ export default function ProjectWhiteboard({
                   3
                 )}%;max-width:none;max-height:none;display:block;image-rendering:high-quality;" /></div>`;
               }
-              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-                relY
-              )};width:${pctW(w)};height:${pctH(
+              return `<div style="position:absolute;left:${pctX(
+                relX
+              )};top:${pctY(relY)};width:${pctW(w)};height:${pctH(
                 h
               )};opacity:${op};transform:${tf};display:flex;align-items:center;justify-content:center;overflow:hidden;z-index:${zIdx};">${imgInner}</div>`;
             }
             if (c.type === "sticky") {
               const pal =
                 STICKY_COLORS.find((p) => p.id === c.color) || STICKY_COLORS[0];
-              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-                relY
-              )};width:${pctW(c.width || 216)};height:${pctH(
+              return `<div style="position:absolute;left:${pctX(
+                relX
+              )};top:${pctY(relY)};width:${pctW(c.width || 216)};height:${pctH(
                 c.height || 168
               )};opacity:${op};transform:rotate(${rot}deg);background:${
                 pal.bg
@@ -2959,7 +3101,9 @@ export default function ProjectWhiteboard({
 
       const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8" /><title>${escapeHtml(
         boardLabelFooter
-      )}_${escapeHtml(project.name)}_${pdfDpi}DPI</title><style>${customFontCss}@page{size:${scaledPageWMm}mm ${scaledPageHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}html,body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}img{image-rendering:-webkit-optimize-contrast;image-rendering:high-quality;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);transform-origin:top left;}@media print{html,body{background:#fff;display:block;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;transform:scale(${dpiScale.toFixed(
+      )}_${escapeHtml(
+        project.name
+      )}_${pdfDpi}DPI</title><style>${customFontCss}@page{size:${scaledPageWMm}mm ${scaledPageHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}html,body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}img{image-rendering:-webkit-optimize-contrast;image-rendering:high-quality;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);transform-origin:top left;}@media print{html,body{background:#fff;display:block;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;transform:scale(${dpiScale.toFixed(
         4
       )});page-break-inside:avoid;break-inside:avoid;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${escapeHtml(
         boardLabelFooter
@@ -4543,9 +4687,10 @@ export default function ProjectWhiteboard({
                     >
                       <div
                         style={{
-                          top: -Math.round(28 * Math.min(1.6, footerScale)),
+                          top: -Math.round(30 * Math.min(1.6, footerScale)),
+                          pointerEvents: "auto",
                         }}
-                        className="absolute left-0 whitespace-nowrap"
+                        className="absolute left-0 flex items-center gap-1.5 whitespace-nowrap"
                       >
                         <span
                           style={{
@@ -4558,6 +4703,34 @@ export default function ProjectWhiteboard({
                           Lembar {pIdx + 1} / {pageCount} — {spec.label} (
                           {paperWMm} × {paperHMm} mm)
                         </span>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => void handleDuplicatePage(pIdx, true)}
+                          title="Duplikat lembar ini beserta seluruh gambar & teks di dalamnya"
+                          style={{
+                            fontSize: `${Math.round(
+                              9.5 * Math.min(1.6, footerScale)
+                            )}px`,
+                          }}
+                          className="bg-neutral-900 hover:bg-neutral-700 text-white font-semibold uppercase tracking-wider px-2 py-1 inline-flex items-center gap-1 cursor-pointer shadow-sm"
+                        >
+                          <Copy size={11} /> Duplikat + Isi
+                        </button>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => void handleDuplicatePage(pIdx, false)}
+                          title="Duplikat lembar kosong dengan judul ruangan yang sama (untuk gambar render revisi)"
+                          style={{
+                            fontSize: `${Math.round(
+                              9.5 * Math.min(1.6, footerScale)
+                            )}px`,
+                          }}
+                          className="bg-white hover:bg-neutral-100 text-neutral-900 border border-neutral-400 font-semibold uppercase tracking-wider px-2 py-1 inline-flex items-center gap-1 cursor-pointer shadow-sm"
+                        >
+                          <Plus size={11} /> Duplikat Judul Saja
+                        </button>
                       </div>
 
                       {showPageHeader && (
