@@ -109,6 +109,7 @@ type PaperOrientation = "landscape" | "portrait";
 type CoverTextMode = "auto" | "dark" | "light";
 type BoardTabId = string;
 type ImageQualityMode = "standard" | "hd" | "original";
+type PdfDpiMode = 150 | 240 | 300 | 400;
 type HatchPatternId = "diagonal" | "cross" | "dots" | "solid";
 type TextAlignMode = "left" | "center" | "right" | "justify";
 
@@ -628,15 +629,16 @@ function processImageWithQuality(
         const cardW = Math.min(480, Math.max(240, Math.round(natW * 0.28)));
         const cardH = Math.max(140, Math.min(540, Math.round(cardW * ratio)));
 
-        if (qualityMode === "original" && rawDataUrl.length <= 820000) {
+        if (qualityMode === "original" && rawDataUrl.length <= 960000) {
           resolve({ dataUrl: rawDataUrl, width: cardW, height: cardH });
           return;
         }
 
-        const isHd = qualityMode === "hd" || qualityMode === "original";
-        const maxSide = isHd ? 2400 : 1280;
-        const maxChars = isHd ? 800000 : 480000;
-        const startQuality = isHd ? 0.93 : 0.82;
+        const isOriginal = qualityMode === "original";
+        const isHd = qualityMode === "hd" || isOriginal;
+        const maxSide = isOriginal ? 3200 : isHd ? 2400 : 1280;
+        const maxChars = isOriginal ? 940000 : isHd ? 800000 : 480000;
+        const startQuality = isOriginal ? 0.96 : isHd ? 0.93 : 0.82;
         const mimeType =
           isHd && blob.type === "image/png" ? "image/png" : "image/jpeg";
 
@@ -666,10 +668,10 @@ function processImageWithQuality(
         let q = startQuality;
         let dataUrl = canvas.toDataURL(mimeType, q);
         while (dataUrl.length > maxChars && q > 0.45) {
-          q -= 0.1;
+          q -= 0.08;
           dataUrl = canvas.toDataURL("image/jpeg", q);
         }
-        let scaleStep = 0.85;
+        let scaleStep = 0.88;
         while (dataUrl.length > maxChars && scaleStep >= 0.45) {
           const sw = Math.round(targetW * scaleStep);
           const sh = Math.round(targetH * scaleStep);
@@ -681,15 +683,15 @@ function processImageWithQuality(
             ctx2.fillStyle = "#ffffff";
             ctx2.fillRect(0, 0, sw, sh);
             ctx2.drawImage(canvas, 0, 0, sw, sh);
-            dataUrl = c2.toDataURL("image/jpeg", 0.8);
+            dataUrl = c2.toDataURL("image/jpeg", 0.85);
           }
-          scaleStep -= 0.15;
+          scaleStep -= 0.12;
         }
         resolve({
           dataUrl,
           width: cardW,
           height: cardH,
-          tooLarge: qualityMode === "original" && rawDataUrl.length > 820000,
+          tooLarge: isOriginal && rawDataUrl.length > 960000,
         });
       };
       img.src = rawDataUrl;
@@ -735,7 +737,6 @@ async function fetchRepoFontsAutomatically(): Promise<CustomFontEntry[]> {
   const validExts = [".ttf", ".otf", ".woff", ".woff2"];
   const map = new Map<string, CustomFontEntry>();
 
-  // Daftar lengkap file font di folder public/fonts/ (aktif baik di repo Private maupun Public)
   const studioFontFiles = [
     "Ailerons.ttf",
     "CODE Bold.otf",
@@ -800,7 +801,6 @@ async function fetchRepoFontsAutomatically(): Promise<CustomFontEntry[]> {
     }
   });
 
-  // Tetap cek GitHub API otomatis apabila repo diubah ke Public
   try {
     const res = await fetch(
       `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/public/fonts`
@@ -997,6 +997,8 @@ export default function ProjectWhiteboard({
   const [showInspector, setShowInspector] = useState<boolean>(true);
 
   const [imageQuality, setImageQuality] = useState<ImageQualityMode>("hd");
+  const [pdfDpi, setPdfDpi] = useState<PdfDpiMode>(300);
+  const [exportingPdf, setExportingPdf] = useState<boolean>(false);
   const [smartAlignEnabled, setSmartAlignEnabled] = useState<boolean>(true);
   const [activeGuides, setActiveGuides] = useState<AlignGuideLine[]>([]);
 
@@ -1248,7 +1250,6 @@ export default function ProjectWhiteboard({
   useEffect(() => {
     let active = true;
 
-    // 1. Auto-scan folder public/fonts di GitHub (Consensus-Regular, Consensus-Bold, & font baru lainnya)
     void fetchRepoFontsAutomatically().then((repoFonts) => {
       if (!active || repoFonts.length === 0) return;
       repoFonts.forEach((rf) => {
@@ -1257,7 +1258,6 @@ export default function ProjectWhiteboard({
       setCustomFonts((prev) => mergeFontEntries(prev, repoFonts));
     });
 
-    // 2. Muat font lokal ukuran besar (hingga 10 MB) dari IndexedDB browser
     void loadFontsFromIndexedDB().then((localFonts) => {
       if (!active || localFonts.length === 0) return;
       localFonts.forEach((f) => {
@@ -1266,7 +1266,6 @@ export default function ProjectWhiteboard({
       setCustomFonts((prev) => mergeFontEntries(prev, localFonts));
     });
 
-    // 3. Muat koleksi studio_fonts (font cloud / link GDrive tersinkron antar tim)
     const unsubCloudFonts = onSnapshot(
       collection(db, "studio_fonts"),
       (snap) => {
@@ -1285,7 +1284,6 @@ export default function ProjectWhiteboard({
       (err) => console.error("Gagal memuat studio_fonts:", err)
     );
 
-    // 4. Muat default cover & legacy customFonts dari whiteboard_defaults
     const unsubDefaults = onSnapshot(
       doc(db, "studio_settings", "whiteboard_defaults"),
       (snap) => {
@@ -2572,397 +2570,414 @@ export default function ProjectWhiteboard({
     showToast("Semua foto & halaman PDF sudah rapi sejajar!");
   };
 
-  // Export PDF (termasuk style Rich Text & Custom Font dari /fonts/, IndexedDB, & GDrive)
-  const handleExportPDF = () => {
-    const framesList = items.filter((i) => i.type === "frame");
-    const cardsList = items
-      .filter(
-        (i) =>
-          i.type === "sticky" ||
-          i.type === "image" ||
-          i.type === "text" ||
-          i.type === "symbol" ||
-          i.type === "hatch" ||
-          i.type === "polygon"
-      )
-      .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
-    const strokesList = items.filter((i) => i.type === "stroke");
+  // Export PDF dengan pilihan resolusi DPI (150 / 240 / 300 / 400 DPI)
+  const handleExportPDF = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    showToast(
+      `Menyiapkan PDF resolusi ${pdfDpi} DPI (${totalPdfSheets} lembar)...`
+    );
 
-    const pctX = (x: number) => ((x / paperW) * 100).toFixed(4) + "%";
-    const pctY = (y: number) => ((y / paperH) * 100).toFixed(4) + "%";
-    const pctW = (w: number) => ((w / paperW) * 100).toFixed(4) + "%";
-    const pctH = (h: number) => ((h / paperH) * 100).toFixed(4) + "%";
+    try {
+      const framesList = items.filter((i) => i.type === "frame");
+      const cardsList = items
+        .filter(
+          (i) =>
+            i.type === "sticky" ||
+            i.type === "image" ||
+            i.type === "text" ||
+            i.type === "symbol" ||
+            i.type === "hatch" ||
+            i.type === "polygon"
+        )
+        .sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
+      const strokesList = items.filter((i) => i.type === "stroke");
 
-    const todayIndo = new Date().toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
+      const dpiScale = pdfDpi / 96;
+      const targetPixelW = Math.round((paperWMm / 25.4) * pdfDpi);
+      const targetPixelH = Math.round((paperHMm / 25.4) * pdfDpi);
 
-    const customFontCss = customFonts
-      .map((f) => {
-        const resolvedUrl = f.dataUrl.startsWith("/")
-          ? `${window.location.origin}${f.dataUrl}`
-          : f.dataUrl;
-        return `@font-face{font-family:'${escapeHtml(
-          f.name
-        )}';src:url('${resolvedUrl}');}`;
-      })
-      .join("");
+      const pctX = (x: number) => ((x / paperW) * 100).toFixed(4) + "%";
+      const pctY = (y: number) => ((y / paperH) * 100).toFixed(4) + "%";
+      const pctW = (w: number) => ((w / paperW) * 100).toFixed(4) + "%";
+      const pctH = (h: number) => ((h / paperH) * 100).toFixed(4) + "%";
 
-    const boardLabelFooter = getBoardDisplayLabel(activeBoardId, customBoards);
-    const footerScale = spec.footerPx / 48;
-    const strokesHtml = strokesList
-      .map(
-        (s) =>
-          `<path d="${pointsToSmoothSvgPath(
-            s.points || []
-          )}" fill="none" stroke="${s.color || "#dc2626"}" stroke-width="${
-            s.strokeWidth || 3
-          }" stroke-linecap="round" stroke-linejoin="round" />`
-      )
-      .join("");
+      const todayIndo = new Date().toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
 
-    const buildOverlaysForOrigin = (origin: Point, pageKey: string) => {
-      const pageLeft = origin.x;
-      const pageTop = origin.y;
-      const pageRight = pageLeft + paperW;
-      const pageBottom = pageTop + paperH;
-
-      const pageFramesHtml = framesList
-        .filter((f) => {
-          const w = f.width || 504;
-          const h = f.height || 360;
-          return (
-            f.x + w > pageLeft &&
-            f.x < pageRight &&
-            f.y + h > pageTop &&
-            f.y < pageBottom
-          );
-        })
+      const customFontCss = customFonts
         .map((f) => {
-          const w = f.width || 504;
-          const h = f.height || 360;
-          return `<div style="position:absolute;left:${pctX(
-            f.x - pageLeft
-          )};top:${pctY(f.y - pageTop)};width:${pctW(w)};height:${pctH(
-            h
-          )};background:rgba(255,255,255,0.65);border:1px dashed #c4c4c4;box-sizing:border-box;overflow:hidden;z-index:5;"><div style="padding:4px 8px;font-size:10px;font-weight:700;text-transform:uppercase;color:#525252;">${escapeHtml(
-            f.title || "Area Zona"
-          )}</div></div>`;
+          const resolvedUrl = f.dataUrl.startsWith("/")
+            ? `${window.location.origin}${f.dataUrl}`
+            : f.dataUrl;
+          return `@font-face{font-family:'${escapeHtml(
+            f.name
+          )}';src:url('${resolvedUrl}');}`;
         })
         .join("");
 
-      const pageCardsHtml = cardsList
-        .filter((c) => {
-          const w = c.width || 360;
-          const h = c.height || 240;
-          return (
-            c.x + w > pageLeft &&
-            c.x < pageRight &&
-            c.y + h > pageTop &&
-            c.y < pageBottom
-          );
-        })
-        .map((c, idx) => {
-          const relX = c.x - pageLeft;
-          const relY = c.y - pageTop;
-          const zIdx = 15 + idx;
-          const op = typeof c.opacity === "number" ? c.opacity : 1;
-          const rot = c.rotation || 0;
-          const sx = c.flipX ? -1 : 1;
-          const sy = c.flipY ? -1 : 1;
-          const tf = `rotate(${rot}deg) scale(${sx}, ${sy})`;
+      const boardLabelFooter = getBoardDisplayLabel(activeBoardId, customBoards);
+      const footerScale = spec.footerPx / 48;
+      const strokesHtml = strokesList
+        .map(
+          (s) =>
+            `<path d="${pointsToSmoothSvgPath(
+              s.points || []
+            )}" fill="none" stroke="${s.color || "#dc2626"}" stroke-width="${
+              s.strokeWidth || 3
+            }" stroke-linecap="round" stroke-linejoin="round" />`
+        )
+        .join("");
 
-          if (c.type === "polygon") {
-            return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-              relY
-            )};width:${pctW(c.width || 240)};height:${pctH(
-              c.height || 170
-            )};opacity:${op};transform:${tf};z-index:${zIdx};overflow:visible;">${renderPolygonSvgForPdf(
-              c,
-              `pdfpat_${pageKey}_${idx}`
-            )}</div>`;
-          }
-          if (c.type === "hatch") {
-            const col = c.color || "#dc2626";
-            const hCss = getHatchCss(c.hatchPattern || "diagonal", col);
-            const bgParts: string[] = [];
-            if (hCss.backgroundColor)
-              bgParts.push(`background-color:${hCss.backgroundColor}`);
-            if (hCss.backgroundImage)
-              bgParts.push(`background-image:${hCss.backgroundImage}`);
-            if (hCss.backgroundSize)
-              bgParts.push(`background-size:${hCss.backgroundSize}`);
-            const badge = c.content
-              ? `<div style="background:rgba(255,255,255,0.88);color:${escapeHtml(
-                  col
-                )};border:1px solid ${escapeHtml(
-                  col
-                )};padding:2px 8px;font-size:10px;font-weight:700;text-transform:uppercase;">${escapeHtml(
-                  c.content
-                )}</div>`
-              : "";
-            return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-              relY
-            )};width:${pctW(c.width || 240)};height:${pctH(
-              c.height || 168
-            )};opacity:${op};transform:${tf};border:${
-              c.strokeWidth || 2
-            }px solid ${escapeHtml(col)};${bgParts.join(
-              ";"
-            )};display:flex;align-items:center;justify-content:center;box-sizing:border-box;z-index:${zIdx};">${badge}</div>`;
-          }
-          if (c.type === "symbol") {
-            const def = getSymbolDef(c.symbolId);
-            return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-              relY
-            )};width:${pctW(c.width || def.defaultW)};height:${pctH(
-              c.height || def.defaultH
-            )};opacity:${op};display:flex;align-items:center;justify-content:center;transform:${tf};z-index:${zIdx};">${renderSymbolSvgString(
-              def.id,
-              c.content !== undefined ? c.content : def.defaultText,
-              c.text2 !== undefined ? c.text2 : def.defaultText2 || "",
-              c.text3 !== undefined ? c.text3 : def.defaultText3 || "",
-              c.color || "#171717",
-              c.strokeWidth || 2
-            )}</div>`;
-          }
-          if (c.type === "image") {
+      const buildOverlaysForOrigin = (origin: Point, pageKey: string) => {
+        const pageLeft = origin.x;
+        const pageTop = origin.y;
+        const pageRight = pageLeft + paperW;
+        const pageBottom = pageTop + paperH;
+
+        const pageFramesHtml = framesList
+          .filter((f) => {
+            const w = f.width || 504;
+            const h = f.height || 360;
+            return (
+              f.x + w > pageLeft &&
+              f.x < pageRight &&
+              f.y + h > pageTop &&
+              f.y < pageBottom
+            );
+          })
+          .map((f) => {
+            const w = f.width || 504;
+            const h = f.height || 360;
+            return `<div style="position:absolute;left:${pctX(
+              f.x - pageLeft
+            )};top:${pctY(f.y - pageTop)};width:${pctW(w)};height:${pctH(
+              h
+            )};background:rgba(255,255,255,0.65);border:1px dashed #c4c4c4;box-sizing:border-box;overflow:hidden;z-index:5;"><div style="padding:4px 8px;font-size:10px;font-weight:700;text-transform:uppercase;color:#525252;">${escapeHtml(
+              f.title || "Area Zona"
+            )}</div></div>`;
+          })
+          .join("");
+
+        const pageCardsHtml = cardsList
+          .filter((c) => {
             const w = c.width || 360;
             const h = c.height || 240;
-            const crop = c.crop;
-            let imgInner = `<img src="${escapeHtml(
-              c.content || ""
-            )}" style="width:100%;height:100%;object-fit:contain;display:block;" />`;
-            if (crop && crop.w > 0 && crop.h > 0) {
-              const { fitW, fitH } = computeFittedCropBox(
-                w,
-                h,
-                crop.aspect || 1
-              );
-              imgInner = `<div style="position:relative;width:${(
-                (fitW / w) *
-                100
-              ).toFixed(3)}%;height:${((fitH / h) * 100).toFixed(
-                3
-              )}%;overflow:hidden;"><img src="${escapeHtml(
-                c.content || ""
-              )}" style="position:absolute;width:${(
-                (100 / crop.w) *
-                100
-              ).toFixed(3)}%;height:${((100 / crop.h) * 100).toFixed(
-                3
-              )}%;left:${((-crop.x / crop.w) * 100).toFixed(3)}%;top:${(
-                (-crop.y / crop.h) *
-                100
-              ).toFixed(
-                3
-              )}%;max-width:none;max-height:none;display:block;" /></div>`;
+            return (
+              c.x + w > pageLeft &&
+              c.x < pageRight &&
+              c.y + h > pageTop &&
+              c.y < pageBottom
+            );
+          })
+          .map((c, idx) => {
+            const relX = c.x - pageLeft;
+            const relY = c.y - pageTop;
+            const zIdx = 15 + idx;
+            const op = typeof c.opacity === "number" ? c.opacity : 1;
+            const rot = c.rotation || 0;
+            const sx = c.flipX ? -1 : 1;
+            const sy = c.flipY ? -1 : 1;
+            const tf = `rotate(${rot}deg) scale(${sx}, ${sy})`;
+
+            if (c.type === "polygon") {
+              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
+                relY
+              )};width:${pctW(c.width || 240)};height:${pctH(
+                c.height || 170
+              )};opacity:${op};transform:${tf};z-index:${zIdx};overflow:visible;">${renderPolygonSvgForPdf(
+                c,
+                `pdfpat_${pageKey}_${idx}`
+              )}</div>`;
             }
+            if (c.type === "hatch") {
+              const col = c.color || "#dc2626";
+              const hCss = getHatchCss(c.hatchPattern || "diagonal", col);
+              const bgParts: string[] = [];
+              if (hCss.backgroundColor)
+                bgParts.push(`background-color:${hCss.backgroundColor}`);
+              if (hCss.backgroundImage)
+                bgParts.push(`background-image:${hCss.backgroundImage}`);
+              if (hCss.backgroundSize)
+                bgParts.push(`background-size:${hCss.backgroundSize}`);
+              const badge = c.content
+                ? `<div style="background:rgba(255,255,255,0.88);color:${escapeHtml(
+                    col
+                  )};border:1px solid ${escapeHtml(
+                    col
+                  )};padding:2px 8px;font-size:10px;font-weight:700;text-transform:uppercase;">${escapeHtml(
+                    c.content
+                  )}</div>`
+                : "";
+              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
+                relY
+              )};width:${pctW(c.width || 240)};height:${pctH(
+                c.height || 168
+              )};opacity:${op};transform:${tf};border:${
+                c.strokeWidth || 2
+              }px solid ${escapeHtml(col)};${bgParts.join(
+                ";"
+              )};display:flex;align-items:center;justify-content:center;box-sizing:border-box;z-index:${zIdx};">${badge}</div>`;
+            }
+            if (c.type === "symbol") {
+              const def = getSymbolDef(c.symbolId);
+              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
+                relY
+              )};width:${pctW(c.width || def.defaultW)};height:${pctH(
+                c.height || def.defaultH
+              )};opacity:${op};display:flex;align-items:center;justify-content:center;transform:${tf};z-index:${zIdx};">${renderSymbolSvgString(
+                def.id,
+                c.content !== undefined ? c.content : def.defaultText,
+                c.text2 !== undefined ? c.text2 : def.defaultText2 || "",
+                c.text3 !== undefined ? c.text3 : def.defaultText3 || "",
+                c.color || "#171717",
+                c.strokeWidth || 2
+              )}</div>`;
+            }
+            if (c.type === "image") {
+              const w = c.width || 360;
+              const h = c.height || 240;
+              const crop = c.crop;
+              let imgInner = `<img src="${escapeHtml(
+                c.content || ""
+              )}" style="width:100%;height:100%;object-fit:contain;display:block;image-rendering:high-quality;" />`;
+              if (crop && crop.w > 0 && crop.h > 0) {
+                const { fitW, fitH } = computeFittedCropBox(
+                  w,
+                  h,
+                  crop.aspect || 1
+                );
+                imgInner = `<div style="position:relative;width:${(
+                  (fitW / w) *
+                  100
+                ).toFixed(3)}%;height:${((fitH / h) * 100).toFixed(
+                  3
+                )}%;overflow:hidden;"><img src="${escapeHtml(
+                  c.content || ""
+                )}" style="position:absolute;width:${(
+                  (100 / crop.w) *
+                  100
+                ).toFixed(3)}%;height:${((100 / crop.h) * 100).toFixed(
+                  3
+                )}%;left:${((-crop.x / crop.w) * 100).toFixed(3)}%;top:${(
+                  (-crop.y / crop.h) *
+                  100
+                ).toFixed(
+                  3
+                )}%;max-width:none;max-height:none;display:block;image-rendering:high-quality;" /></div>`;
+              }
+              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
+                relY
+              )};width:${pctW(w)};height:${pctH(
+                h
+              )};opacity:${op};transform:${tf};display:flex;align-items:center;justify-content:center;overflow:hidden;z-index:${zIdx};">${imgInner}</div>`;
+            }
+            if (c.type === "sticky") {
+              const pal =
+                STICKY_COLORS.find((p) => p.id === c.color) || STICKY_COLORS[0];
+              return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
+                relY
+              )};width:${pctW(c.width || 216)};height:${pctH(
+                c.height || 168
+              )};opacity:${op};transform:rotate(${rot}deg);background:${
+                pal.bg
+              };border:1.5px solid ${
+                pal.border
+              };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;z-index:${zIdx};"><div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;">${escapeHtml(
+                c.authorName || "Tim"
+              )}</div><div style="padding:7px 9px;font-size:11px;white-space:pre-wrap;">${escapeHtml(
+                c.content || ""
+              )}</div></div>`;
+            }
+
+            const tw = c.width || 280;
+            const fFam = escapeHtml(c.fontFamily || "Inter, Arial, sans-serif");
+            const fWeight = c.fontWeight || "bold";
+            const fStyle = c.fontStyle || "normal";
+            const tDec = getTextDecorationValue(c);
+            const tAlign = c.textAlign || "left";
             return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
               relY
-            )};width:${pctW(w)};height:${pctH(
-              h
-            )};opacity:${op};transform:${tf};display:flex;align-items:center;justify-content:center;overflow:hidden;z-index:${zIdx};">${imgInner}</div>`;
-          }
-          if (c.type === "sticky") {
-            const pal =
-              STICKY_COLORS.find((p) => p.id === c.color) || STICKY_COLORS[0];
-            return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-              relY
-            )};width:${pctW(c.width || 216)};height:${pctH(
-              c.height || 168
-            )};opacity:${op};transform:rotate(${rot}deg);background:${
-              pal.bg
-            };border:1.5px solid ${
-              pal.border
-            };box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;z-index:${zIdx};"><div style="padding:4px 8px;border-bottom:1px solid rgba(0,0,0,0.1);font-size:9px;font-weight:600;">${escapeHtml(
-              c.authorName || "Tim"
-            )}</div><div style="padding:7px 9px;font-size:11px;white-space:pre-wrap;">${escapeHtml(
+            )};width:${pctW(
+              tw
+            )};opacity:${op};transform:rotate(${rot}deg);padding:4px 8px;font-family:${fFam};font-size:${
+              c.fontSize || 20
+            }px;font-weight:${fWeight};font-style:${fStyle};text-decoration:${tDec};text-align:${tAlign};line-height:1.35;color:${escapeHtml(
+              c.color || "#171717"
+            )};white-space:pre-wrap;word-break:break-word;z-index:${zIdx};">${escapeHtml(
               c.content || ""
-            )}</div></div>`;
-          }
+            )}</div>`;
+          })
+          .join("");
 
-          const tw = c.width || 280;
-          const fFam = escapeHtml(c.fontFamily || "Inter, Arial, sans-serif");
-          const fWeight = c.fontWeight || "bold";
-          const fStyle = c.fontStyle || "normal";
-          const tDec = getTextDecorationValue(c);
-          const tAlign = c.textAlign || "left";
-          return `<div style="position:absolute;left:${pctX(relX)};top:${pctY(
-            relY
-          )};width:${pctW(
-            tw
-          )};opacity:${op};transform:rotate(${rot}deg);padding:4px 8px;font-family:${fFam};font-size:${
-            c.fontSize || 20
-          }px;font-weight:${fWeight};font-style:${fStyle};text-decoration:${tDec};text-align:${tAlign};line-height:1.35;color:${escapeHtml(
-            c.color || "#171717"
-          )};white-space:pre-wrap;word-break:break-word;z-index:${zIdx};">${escapeHtml(
-            c.content || ""
-          )}</div>`;
-        })
-        .join("");
+        return `${pageFramesHtml}${pageCardsHtml}<svg viewBox="${pageLeft} ${pageTop} ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:900;">${strokesHtml}</svg>`;
+      };
 
-      return `${pageFramesHtml}${pageCardsHtml}<svg viewBox="${pageLeft} ${pageTop} ${paperW} ${paperH}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:900;">${strokesHtml}</svg>`;
-    };
-
-    const sheetsHtml: string[] = [];
-    if (includeCoverPage) {
-      const padMm = Math.round(Math.min(paperWMm, paperHMm) * 0.11);
-      const logoMm = Math.max(12, Math.round(14 * coverScale));
-      const coverOrigin = getPageOrigin(
-        -1,
-        paperW,
-        paperH,
-        PAGE_GAP,
-        GRID_SIZE
-      );
-      sheetsHtml.push(`
-        <div class="sheet" style="background:${safeCoverBg};color:${coverTextMain};page-break-after:always;break-after:page;">
-          <div style="position:absolute;inset:0;padding:${padMm}mm;display:flex;flex-direction:column;justify-content:space-between;z-index:2;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <div style="font-size:${Math.max(
-                8,
-                Math.round(8.5 * coverScale)
-              )}pt;letter-spacing:3px;text-transform:uppercase;color:${coverTextMuted};">${escapeHtml(
-        customFooterStudio
-      )} — ARCHITECTURE &amp; INTERIOR</div>
-              <div style="font-size:${Math.max(
-                8,
-                Math.round(8.5 * coverScale)
-              )}pt;letter-spacing:2px;text-transform:uppercase;color:${coverTextMuted};">${escapeHtml(
-        project.category || ""
-      )}</div>
+      const sheetsHtml: string[] = [];
+      if (includeCoverPage) {
+        const padMm = Math.round(Math.min(paperWMm, paperHMm) * 0.11);
+        const logoMm = Math.max(12, Math.round(14 * coverScale));
+        const coverOrigin = getPageOrigin(
+          -1,
+          paperW,
+          paperH,
+          PAGE_GAP,
+          GRID_SIZE
+        );
+        sheetsHtml.push(`
+          <div class="sheet" style="background:${safeCoverBg};color:${coverTextMain};page-break-after:always;break-after:page;">
+            <div style="position:absolute;inset:0;padding:${padMm}mm;display:flex;flex-direction:column;justify-content:space-between;z-index:2;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div style="font-size:${Math.max(
+                  8,
+                  Math.round(8.5 * coverScale)
+                )}pt;letter-spacing:3px;text-transform:uppercase;color:${coverTextMuted};">${escapeHtml(
+          customFooterStudio
+        )} — ARCHITECTURE &amp; INTERIOR</div>
+                <div style="font-size:${Math.max(
+                  8,
+                  Math.round(8.5 * coverScale)
+                )}pt;letter-spacing:2px;text-transform:uppercase;color:${coverTextMuted};">${escapeHtml(
+          project.category || ""
+        )}</div>
+              </div>
+              <div style="margin:auto 0;max-width:85%;">
+                <div style="font-size:${Math.max(
+                  10,
+                  Math.round(11 * coverScale)
+                )}pt;letter-spacing:0.28em;text-transform:uppercase;color:${coverTextMuted};margin-bottom:${Math.round(
+          5 * coverScale
+        )}mm;">${escapeHtml(displayCoverSubtitle)}</div>
+                <div style="font-size:${Math.max(
+                  28,
+                  Math.round(38 * coverScale)
+                )}pt;line-height:1.08;letter-spacing:0.06em;text-transform:uppercase;font-weight:700;color:${coverTextMain};">${escapeHtml(
+          displayCoverTitle
+        )}</div>
+                <div style="width:${Math.round(
+                  28 * coverScale
+                )}mm;height:1.5px;background:${coverTextMain};margin:${Math.round(
+          8 * coverScale
+        )}mm 0 ${Math.round(5 * coverScale)}mm 0;"></div>
+                <div style="font-size:${Math.max(
+                  11,
+                  Math.round(12 * coverScale)
+                )}pt;letter-spacing:0.24em;color:${coverTextMuted};">${escapeHtml(
+          displayCoverDate
+        )}</div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid ${coverLineColor};padding-top:${Math.round(
+          5 * coverScale
+        )}mm;">
+                <div style="font-size:${Math.max(
+                  7.5,
+                  Math.round(8 * coverScale)
+                )}pt;letter-spacing:1.5px;text-transform:uppercase;color:${coverTextMuted};">PEKANBARU, RIAU — INDONESIA</div>
+                <img src="${STUDIO_LOGO_URL}" style="height:${logoMm}mm;width:auto;object-fit:contain;background:transparent;" />
+              </div>
             </div>
-            <div style="margin:auto 0;max-width:85%;">
-              <div style="font-size:${Math.max(
-                10,
-                Math.round(11 * coverScale)
-              )}pt;letter-spacing:0.28em;text-transform:uppercase;color:${coverTextMuted};margin-bottom:${Math.round(
-        5 * coverScale
-      )}mm;">${escapeHtml(displayCoverSubtitle)}</div>
-              <div style="font-size:${Math.max(
-                28,
-                Math.round(38 * coverScale)
-              )}pt;line-height:1.08;letter-spacing:0.06em;text-transform:uppercase;font-weight:700;color:${coverTextMain};">${escapeHtml(
-        displayCoverTitle
-      )}</div>
-              <div style="width:${Math.round(
-                28 * coverScale
-              )}mm;height:1.5px;background:${coverTextMain};margin:${Math.round(
-        8 * coverScale
-      )}mm 0 ${Math.round(5 * coverScale)}mm 0;"></div>
-              <div style="font-size:${Math.max(
-                11,
-                Math.round(12 * coverScale)
-              )}pt;letter-spacing:0.24em;color:${coverTextMuted};">${escapeHtml(
-        displayCoverDate
-      )}</div>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid ${coverLineColor};padding-top:${Math.round(
-        5 * coverScale
-      )}mm;">
-              <div style="font-size:${Math.max(
-                7.5,
-                Math.round(8 * coverScale)
-              )}pt;letter-spacing:1.5px;text-transform:uppercase;color:${coverTextMuted};">PEKANBARU, RIAU — INDONESIA</div>
-              <img src="${STUDIO_LOGO_URL}" style="height:${logoMm}mm;width:auto;object-fit:contain;background:transparent;" />
-            </div>
+            ${buildOverlaysForOrigin(coverOrigin, "cover")}
           </div>
-          ${buildOverlaysForOrigin(coverOrigin, "cover")}
-        </div>
-      `);
-    }
+        `);
+      }
 
-    for (let p = 0; p < pageCount; p++) {
-      const origin = getPageOrigin(p, paperW, paperH, PAGE_GAP, GRID_SIZE);
-      const roomTitle = (pageTitles[p] || "").trim();
-      const headerHtml =
-        showPageHeader && roomTitle
-          ? `<div style="position:absolute;left:0;right:0;top:0;height:${pctH(
-              PAGE_HEADER_PX
-            )};background:#ffffff;border-bottom:1.2px solid #d4d4d4;padding:0 ${Math.round(
+      for (let p = 0; p < pageCount; p++) {
+        const origin = getPageOrigin(p, paperW, paperH, PAGE_GAP, GRID_SIZE);
+        const roomTitle = (pageTitles[p] || "").trim();
+        const headerHtml =
+          showPageHeader && roomTitle
+            ? `<div style="position:absolute;left:0;right:0;top:0;height:${pctH(
+                PAGE_HEADER_PX
+              )};background:#ffffff;border-bottom:1.2px solid #d4d4d4;padding:0 ${Math.round(
+                18 * footerScale
+              )}px;display:flex;align-items:center;justify-content:space-between;z-index:950;"><div style="font-size:${Math.round(
+                11 * footerScale
+              )}px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">${escapeHtml(
+                roomTitle
+              )}</div><div style="font-size:${Math.round(
+                9 * footerScale
+              )}px;letter-spacing:1.5px;text-transform:uppercase;color:#737373;">${escapeHtml(
+                boardLabelFooter
+              )}</div></div>`
+            : "";
+
+        const footerHtml = includeStudioFooter
+          ? `<div style="position:absolute;left:0;right:0;bottom:0;height:${pctH(
+              footerHeightPx
+            )};background:#ffffff;border-top:1.5px solid #171717;padding:0 ${Math.round(
               18 * footerScale
-            )}px;display:flex;align-items:center;justify-content:space-between;z-index:950;"><div style="font-size:${Math.round(
-              11 * footerScale
+            )}px;display:flex;align-items:center;justify-content:space-between;z-index:950;"><div style="display:flex;align-items:center;gap:${Math.round(
+              10 * footerScale
+            )}px;"><img src="${STUDIO_LOGO_URL}" style="height:${Math.round(
+              26 * footerScale
+            )}px;width:auto;object-fit:contain;background:transparent;" /><div><div style="font-size:${Math.round(
+              10 * footerScale
             )}px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">${escapeHtml(
-              roomTitle
+              customFooterStudio
+            )}</div><div style="font-size:${Math.round(
+              8 * footerScale
+            )}px;letter-spacing:1.2px;text-transform:uppercase;color:#737373;">${escapeHtml(
+              customFooterSub
+            )}</div></div></div><div style="text-align:center;"><div style="font-size:${Math.round(
+              12 * footerScale
+            )}px;font-weight:700;color:#171717;">${escapeHtml(
+              project.name
+            )} — ${escapeHtml(
+              roomTitle || boardLabelFooter
             )}</div><div style="font-size:${Math.round(
               9 * footerScale
-            )}px;letter-spacing:1.5px;text-transform:uppercase;color:#737373;">${escapeHtml(
-              boardLabelFooter
-            )}</div></div>`
+            )}px;color:#525252;">${escapeHtml(
+              project.category || ""
+            )} • ${escapeHtml(project.status || "-")} (${
+              project.progress || 0
+            }%)</div></div><div style="text-align:right;font-size:${Math.round(
+              9 * footerScale
+            )}px;color:#525252;"><div><strong>${
+              spec.label
+            }</strong> (${paperOrientation.toUpperCase()}) • <strong>Hal. ${
+              p + 1
+            } / ${pageCount}</strong></div><div>${todayIndo}</div></div></div>`
           : "";
 
-      const footerHtml = includeStudioFooter
-        ? `<div style="position:absolute;left:0;right:0;bottom:0;height:${pctH(
-            footerHeightPx
-          )};background:#ffffff;border-top:1.5px solid #171717;padding:0 ${Math.round(
-            18 * footerScale
-          )}px;display:flex;align-items:center;justify-content:space-between;z-index:950;"><div style="display:flex;align-items:center;gap:${Math.round(
-            10 * footerScale
-          )}px;"><img src="${STUDIO_LOGO_URL}" style="height:${Math.round(
-            26 * footerScale
-          )}px;width:auto;object-fit:contain;background:transparent;" /><div><div style="font-size:${Math.round(
-            10 * footerScale
-          )}px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#171717;">${escapeHtml(
-            customFooterStudio
-          )}</div><div style="font-size:${Math.round(
-            8 * footerScale
-          )}px;letter-spacing:1.2px;text-transform:uppercase;color:#737373;">${escapeHtml(
-            customFooterSub
-          )}</div></div></div><div style="text-align:center;"><div style="font-size:${Math.round(
-            12 * footerScale
-          )}px;font-weight:700;color:#171717;">${escapeHtml(
-            project.name
-          )} — ${escapeHtml(
-            roomTitle || boardLabelFooter
-          )}</div><div style="font-size:${Math.round(
-            9 * footerScale
-          )}px;color:#525252;">${escapeHtml(
-            project.category || ""
-          )} • ${escapeHtml(project.status || "-")} (${
-            project.progress || 0
-          }%)</div></div><div style="text-align:right;font-size:${Math.round(
-            9 * footerScale
-          )}px;color:#525252;"><div><strong>${
-            spec.label
-          }</strong> (${paperOrientation.toUpperCase()}) • <strong>Hal. ${
-            p + 1
-          } / ${pageCount}</strong></div><div>${todayIndo}</div></div></div>`
-        : "";
+        const pageBreakStyle =
+          p < pageCount - 1
+            ? "page-break-after:always;break-after:page;"
+            : "page-break-after:auto;break-after:auto;";
+        sheetsHtml.push(
+          `<div class="sheet" style="${pageBreakStyle}">${buildOverlaysForOrigin(
+            origin,
+            `p${p}`
+          )}${headerHtml}${footerHtml}</div>`
+        );
+      }
 
-      const pageBreakStyle =
-        p < pageCount - 1
-          ? "page-break-after:always;break-after:page;"
-          : "page-break-after:auto;break-after:auto;";
-      sheetsHtml.push(
-        `<div class="sheet" style="${pageBreakStyle}">${buildOverlaysForOrigin(
-          origin,
-          `p${p}`
-        )}${headerHtml}${footerHtml}</div>`
-      );
+      const scaledPageWMm = Number((paperWMm * dpiScale).toFixed(2));
+      const scaledPageHMm = Number((paperHMm * dpiScale).toFixed(2));
+
+      const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8" /><title>${escapeHtml(
+        boardLabelFooter
+      )}_${escapeHtml(project.name)}_${pdfDpi}DPI</title><style>${customFontCss}@page{size:${scaledPageWMm}mm ${scaledPageHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}html,body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}img{image-rendering:-webkit-optimize-contrast;image-rendering:high-quality;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);transform-origin:top left;}@media print{html,body{background:#fff;display:block;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;transform:scale(${dpiScale.toFixed(
+        4
+      )});page-break-inside:avoid;break-inside:avoid;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${escapeHtml(
+        boardLabelFooter
+      )}) — ${pdfDpi} DPI (${targetPixelW} × ${targetPixelH} px)</strong> • Aktifkan <em>Background graphics</em> saat Simpan PDF.</div><button onclick="window.print()">Cetak / Simpan PDF (${pdfDpi} DPI)</button></div>${sheetsHtml.join(
+        ""
+      )}<script>window.addEventListener('load',function(){var imgs=Array.prototype.slice.call(document.images);Promise.all(imgs.map(function(img){return img.complete?Promise.resolve():new Promise(function(r){img.onload=r;img.onerror=r;});})).then(function(){setTimeout(function(){window.print();},500);});});</script></body></html>`;
+
+      const win = window.open("", "_blank");
+      if (!win) {
+        alert("Izinkan pop-up browser agar pratinjau Export PDF bisa terbuka.");
+        return;
+      }
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    } finally {
+      setExportingPdf(false);
     }
-
-    const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8" /><title>${escapeHtml(
-      boardLabelFooter
-    )}_${escapeHtml(
-      project.name
-    )}</title><style>${customFontCss}@page{size:${paperWMm}mm ${paperHMm}mm;margin:0;}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;box-sizing:border-box;}body{margin:0;padding:0;background:#e5e5e5;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;align-items:center;}.toolbar-no-print{width:100%;background:#171717;color:#fff;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;position:sticky;top:0;z-index:100;}.toolbar-no-print button{background:#fff;color:#171717;border:none;padding:7px 14px;font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer;}.sheet{position:relative;width:${paperWMm}mm;height:${paperHMm}mm;background:#fff;overflow:hidden;margin:16px auto;box-shadow:0 8px 30px rgba(0,0,0,0.2);}@media print{body{background:#fff;}.toolbar-no-print{display:none!important;}.sheet{margin:0;box-shadow:none;}}</style></head><body><div class="toolbar-no-print"><div><strong>Pratinjau PDF (${escapeHtml(
-      boardLabelFooter
-    )})</strong> — Aktifkan <em>Background graphics</em> saat Simpan PDF.</div><button onclick="window.print()">Cetak / Simpan PDF</button></div>${sheetsHtml.join(
-      ""
-    )}<script>window.addEventListener('load',function(){setTimeout(function(){window.print();},600);});</script></body></html>`;
-
-    const win = window.open("", "_blank");
-    if (!win)
-      return alert(
-        "Izinkan pop-up browser agar pratinjau Export PDF bisa terbuka."
-      );
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
   };
 
   // Tambah Item Baru
@@ -3811,13 +3826,28 @@ export default function ProjectWhiteboard({
             <Sliders size={12} /> Properti
           </button>
 
-          <button
-            type="button"
-            onClick={handleExportPDF}
-            className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Printer size={13} /> PDF ({totalPdfSheets})
-          </button>
+          <div className="flex items-center border border-rose-600 bg-white">
+            <select
+              value={pdfDpi}
+              onChange={(e) => setPdfDpi(Number(e.target.value) as PdfDpiMode)}
+              title="Pilih Resolusi Cetak PDF (DPI)"
+              className="px-2 py-1.5 text-[10px] font-semibold bg-rose-50 text-rose-800 border-r border-rose-200 cursor-pointer focus:outline-none"
+            >
+              <option value={150}>150 DPI</option>
+              <option value={240}>240 DPI</option>
+              <option value={300}>300 DPI (HD)</option>
+              <option value={400}>400 DPI (Ultra)</option>
+            </select>
+            <button
+              type="button"
+              disabled={exportingPdf}
+              onClick={() => void handleExportPDF()}
+              className="px-3 py-1.5 text-[10px] uppercase tracking-wider bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Printer size={13} />{" "}
+              {exportingPdf ? "Memproses..." : `PDF (${totalPdfSheets})`}
+            </button>
+          </div>
 
           <div className="flex items-center border border-neutral-200 bg-neutral-50">
             <button
@@ -5205,7 +5235,7 @@ export default function ProjectWhiteboard({
                   );
                 }
 
-                // RICH TEXT (Multiline, Font Family, Size, Bold, Italic, Underline, Strike, Align)
+                // RICH TEXT
                 const tw = item.width || 288;
                 const th = item.height || 64;
                 return (
@@ -5591,7 +5621,6 @@ export default function ProjectWhiteboard({
                       Tipografi & Gaya Teks
                     </span>
 
-                    {/* Pilihan Font Bawaan & Custom Font (Auto dari public/fonts + IndexedDB + GDrive) */}
                     <div className="space-y-1.5">
                       <label className="block text-[10px] text-neutral-500">
                         Jenis Huruf (Font)
@@ -5681,7 +5710,6 @@ export default function ProjectWhiteboard({
                       </button>
                     </div>
 
-                    {/* Ukuran Font */}
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-[10px] text-neutral-500">
                         Ukuran Font (px)
@@ -5733,7 +5761,6 @@ export default function ProjectWhiteboard({
                       </div>
                     </div>
 
-                    {/* Bold, Italic, Underline, Strikethrough */}
                     <div className="grid grid-cols-4 gap-1">
                       <button
                         type="button"
@@ -5807,7 +5834,6 @@ export default function ProjectWhiteboard({
                       </button>
                     </div>
 
-                    {/* Rata Kiri, Center, Kanan, Justify */}
                     <div className="grid grid-cols-4 gap-1">
                       {(
                         [
