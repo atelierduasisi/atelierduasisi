@@ -1041,6 +1041,12 @@ export default function ProjectWhiteboard({
   const [saveAsStudioDefault, setSaveAsStudioDefault] =
     useState<boolean>(false);
   const [showCoverModal, setShowCoverModal] = useState<boolean>(false);
+  const [duplicateBoardTarget, setDuplicateBoardTarget] = useState<{
+    id: BoardTabId;
+    label: string;
+  } | null>(null);
+  const [duplicateBoardName, setDuplicateBoardName] = useState<string>("");
+  const [duplicatingBoard, setDuplicatingBoard] = useState<boolean>(false);
 
   const [showSymbolModal, setShowSymbolModal] = useState<boolean>(false);
   const [showSiteMapModal, setShowSiteMapModal] = useState<boolean>(false);
@@ -1568,6 +1574,125 @@ export default function ProjectWhiteboard({
     showToast(`Papan "${label}" dihapus.`);
   };
 
+  const openDuplicateBoardModal = (boardId: BoardTabId, label: string) => {
+    setDuplicateBoardTarget({ id: boardId, label });
+    setDuplicateBoardName(`${label} [R2]`);
+  };
+
+  const handleDuplicateBoardTab = async (includeItems: boolean) => {
+    if (!duplicateBoardTarget || duplicatingBoard) return;
+    const newLabel = duplicateBoardName.trim();
+    if (!newLabel) {
+      return showToast("Nama tab papan baru tidak boleh kosong.");
+    }
+
+    setDuplicatingBoard(true);
+    const sourceBoardId = duplicateBoardTarget.id;
+    const newBoardId = `room_${Date.now()}`;
+    const newBoard: CustomRoomBoard = { id: newBoardId, label: newLabel };
+
+    try {
+      const nextBoards = [...customBoards, newBoard];
+      setCustomBoards(nextBoards);
+      await setDoc(
+        doc(db, "project_whiteboard_settings", project.id),
+        { customBoards: nextBoards, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+
+      const sourceItems = allProjectItems.filter((i) =>
+        sourceBoardId === "moodboard"
+          ? !i.boardId || i.boardId === "moodboard"
+          : i.boardId === sourceBoardId
+      );
+
+      let copiedPageCount = pageCount;
+      let copiedPageTitles = { ...pageTitles };
+      let copiedPaperSize = paperSize;
+      let copiedOrientation = paperOrientation;
+      let copiedIncludeCover = includeCoverPage;
+      let copiedShowHeader = showPageHeader;
+      let copiedCoverSub = coverSubtitle;
+      let copiedCoverTitle = coverTitle;
+      let copiedCoverDate = coverDate;
+      let copiedCoverBg = safeCoverBg;
+      let copiedCoverTextMode = coverTextMode;
+
+      if (sourceBoardId !== activeBoardId) {
+        copiedCoverSub = getDefaultCoverSubtitle(newBoardId, nextBoards);
+        copiedPageTitles = {};
+        let maxPage = 0;
+        sourceItems.forEach((it) => {
+          const pIdx = getPageIndexAtPoint(
+            it.x + (it.width || 240) / 2,
+            it.y + (it.height || 180) / 2,
+            paperW,
+            paperH,
+            PAGE_GAP,
+            GRID_SIZE,
+            36,
+            true
+          );
+          if (pIdx > maxPage) maxPage = pIdx;
+        });
+        copiedPageCount = Math.max(1, maxPage + 1);
+      }
+
+      await setDoc(
+        doc(db, "project_whiteboard_settings", `${project.id}__${newBoardId}`),
+        {
+          projectId: project.id,
+          boardId: newBoardId,
+          paperSize: copiedPaperSize,
+          paperOrientation: copiedOrientation,
+          pageCount: copiedPageCount,
+          pageTitles: copiedPageTitles,
+          includeCoverPage: copiedIncludeCover,
+          showPageHeader: copiedShowHeader,
+          coverSubtitle: copiedCoverSub,
+          coverTitle: copiedCoverTitle,
+          coverDate: copiedCoverDate,
+          coverBgColor: copiedCoverBg,
+          coverTextMode: copiedCoverTextMode,
+          customFooterStudio,
+          customFooterSub,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      if (includeItems && sourceItems.length > 0) {
+        showToast(
+          `Menyalin ${sourceItems.length} item ke "${newLabel}" (harap tunggu)...`
+        );
+        for (let i = 0; i < sourceItems.length; i++) {
+          const clone: any = { ...sourceItems[i] };
+          delete clone.id;
+          clone.boardId = newBoardId;
+          clone.locked = false;
+          clone.createdAtMs = Date.now() + i;
+          clone.createdAt = serverTimestamp();
+          await addDoc(collection(db, "project_whiteboards"), clone);
+        }
+      }
+
+      setDuplicateBoardTarget(null);
+      setActiveBoardId(newBoardId);
+      setActivePageIndex(copiedIncludeCover ? -1 : 0);
+      setTimeout(() => focusPage(copiedIncludeCover ? -1 : 0), 150);
+      showToast(
+        includeItems
+          ? `Tab "${newLabel}" berhasil dibuat beserta seluruh isinya!`
+          : `Tab "${newLabel}" dibuat (${copiedPageCount} lembar & judul ruangan, tanpa gambar)!`
+      );
+    } catch (err) {
+      console.error("Gagal menduplikat tab papan:", err);
+      alert("Gagal menduplikat tab papan.");
+    } finally {
+      setDuplicatingBoard(false);
+    }
+  };
+
   const handleChangePaperSize = (nextSize: PaperSizeId) => {
     setPaperSize(nextSize);
     void saveBoardSettings({ paperSize: nextSize });
@@ -1688,7 +1813,6 @@ export default function ProjectWhiteboard({
     const targetPageIdx = sourcePageIdx + 1;
     const nextCount = pageCount + 1;
 
-    // 1. Geser item yang berada di halaman setelah sourcePageIdx ke kanan sebanyak 1 halaman
     const shiftPromises: Promise<void>[] = [];
     for (let idx = pageCount - 1; idx >= targetPageIdx; idx--) {
       const fromOrigin = getPageOrigin(
@@ -1730,7 +1854,6 @@ export default function ProjectWhiteboard({
       });
     }
 
-    // 2. Geser & salin judul header ruangan (pageTitles)
     const nextTitles: { [idx: number]: string } = {};
     Object.keys(pageTitles).forEach((k) => {
       const numIdx = Number(k);
@@ -1751,7 +1874,6 @@ export default function ProjectWhiteboard({
     await saveBoardSettings({ pageCount: nextCount, pageTitles: nextTitles });
     await Promise.all(shiftPromises);
 
-    // 3. Jika mode "Duplikat + Isi", gandakan seluruh objek di lembar sumber ke lembar baru
     if (includeItems) {
       const srcOrigin = getPageOrigin(
         sourcePageIdx,
@@ -1810,7 +1932,9 @@ export default function ProjectWhiteboard({
     showToast(
       includeItems
         ? `Lembar ${sourcePageIdx + 1} diduplikat beserta seluruh isinya!`
-        : `Lembar ${sourcePageIdx + 1} diduplikat (judul ruangan saja, siap diisi gambar revisi)!`
+        : `Lembar ${
+            sourcePageIdx + 1
+          } diduplikat (judul ruangan saja, siap diisi gambar revisi)!`
     );
   };
 
@@ -2381,6 +2505,7 @@ export default function ProjectWhiteboard({
         isTyping ||
         cropTargetItem ||
         showCoverModal ||
+        duplicateBoardTarget ||
         showSymbolModal ||
         showSiteMapModal
       ) {
@@ -2480,6 +2605,7 @@ export default function ProjectWhiteboard({
     clipboardItems,
     cropTargetItem,
     showCoverModal,
+    duplicateBoardTarget,
     showSymbolModal,
     showSiteMapModal,
   ]);
@@ -2498,6 +2624,7 @@ export default function ProjectWhiteboard({
         isTyping ||
         cropTargetItem ||
         showCoverModal ||
+        duplicateBoardTarget ||
         showSymbolModal ||
         showSiteMapModal
       ) {
@@ -2568,6 +2695,7 @@ export default function ProjectWhiteboard({
     clipboardItems,
     cropTargetItem,
     showCoverModal,
+    duplicateBoardTarget,
     showSymbolModal,
     showSiteMapModal,
   ]);
@@ -4074,20 +4202,32 @@ export default function ProjectWhiteboard({
 
           {schematicUnlocked ? (
             <>
-              <button
-                type="button"
-                onClick={() => handleSwitchBoard("render_3d")}
-                className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
-                  activeBoardId === "render_3d"
-                    ? "bg-blue-700 text-white border-blue-700 font-semibold"
-                    : "bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100"
-                }`}
-              >
-                <span>02. 3D Concept</span>
-                <span className="text-[10px] px-1 bg-black/15 rounded-sm">
-                  {render3dCount}
-                </span>
-              </button>
+              <div className="inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchBoard("render_3d")}
+                  className={`px-2.5 py-1 text-[11px] uppercase tracking-wider border cursor-pointer inline-flex items-center gap-1.5 ${
+                    activeBoardId === "render_3d"
+                      ? "bg-blue-700 text-white border-blue-700 font-semibold"
+                      : "bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100"
+                  }`}
+                >
+                  <span>02. 3D Concept</span>
+                  <span className="text-[10px] px-1 bg-black/15 rounded-sm">
+                    {render3dCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  title="Duplikat tab 02. 3D Concept (dengan isi atau judul saja)"
+                  onClick={() =>
+                    openDuplicateBoardModal("render_3d", "02. 3D Concept")
+                  }
+                  className="px-1.5 py-1 text-[10px] border border-l-0 border-blue-300 bg-blue-50 hover:bg-blue-200 text-blue-800 cursor-pointer inline-flex items-center"
+                >
+                  <Copy size={11} />
+                </button>
+              </div>
 
               {customBoards.map((rb) => {
                 const cnt = allProjectItems.filter(
@@ -4109,6 +4249,14 @@ export default function ProjectWhiteboard({
                       <span className="text-[10px] px-1 bg-black/15 rounded-sm">
                         {cnt}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      title={`Duplikat tab ${rb.label}`}
+                      onClick={() => openDuplicateBoardModal(rb.id, rb.label)}
+                      className="px-1.5 py-1 text-[10px] border border-l-0 border-violet-200 bg-violet-50 hover:bg-violet-200 text-violet-800 cursor-pointer inline-flex items-center"
+                    >
+                      <Copy size={11} />
                     </button>
                     <button
                       type="button"
@@ -6594,6 +6742,62 @@ export default function ProjectWhiteboard({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {duplicateBoardTarget && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-200 w-full max-w-md p-6 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-neutral-200 pb-3">
+              <h4 className="text-sm font-semibold uppercase tracking-wider flex items-center gap-2">
+                <Copy size={15} /> Duplikat Papan "{duplicateBoardTarget.label}"
+              </h4>
+              <button
+                type="button"
+                disabled={duplicatingBoard}
+                onClick={() => setDuplicateBoardTarget(null)}
+                className="cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-neutral-600 mb-1">
+                  Nama Tab Papan Baru
+                </label>
+                <input
+                  type="text"
+                  value={duplicateBoardName}
+                  onChange={(e) => setDuplicateBoardName(e.target.value)}
+                  placeholder="Contoh: 02. 3D Concept [R3]"
+                  className="w-full px-3 py-2 border border-neutral-300 text-sm font-semibold focus:outline-none focus:border-neutral-900 select-text"
+                />
+              </div>
+
+              <div className="pt-2 space-y-2">
+                <button
+                  type="button"
+                  disabled={duplicatingBoard}
+                  onClick={() => void handleDuplicateBoardTab(true)}
+                  className="w-full py-2.5 px-4 bg-blue-700 hover:bg-blue-800 text-white text-xs uppercase tracking-wider font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Copy size={14} />{" "}
+                  {duplicatingBoard
+                    ? "Menduplikat..."
+                    : "Duplikat Papan + Seluruh Isinya"}
+                </button>
+                <button
+                  type="button"
+                  disabled={duplicatingBoard}
+                  onClick={() => void handleDuplicateBoardTab(false)}
+                  className="w-full py-2.5 px-4 border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-900 text-xs uppercase tracking-wider font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Plus size={14} /> Duplikat Lembar & Judul Saja (Tanpa Gambar)
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
